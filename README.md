@@ -31,4 +31,6 @@ program format and the known limits.
 
 ## License
 
-AGPL-3.0-only. See [LICENSE](LICENSE) and [CONTRIBUTING.md](CONTRIBUTING.md).
+The SDK is under the Apache License v2.0 with LLVM Exceptions, the
+license of the LLVM Project. Refer to [LICENSE](LICENSE) and
+[docs/license.md](docs/license.md).
