@@ -1,6 +1,78 @@
+diff --git a/cctools/ld/layout.c b/cctools/ld/layout.c
+index e9e0c82..1a7579a 100644
+--- a/cctools/ld/layout.c
++++ b/cctools/ld/layout.c
+@@ -806,7 +806,7 @@ layout_segments(void)
+ 			break;
+ 		    }
+ 		}
+-		if(address_zero_specified == FALSE &&
++		if(address_zero_specified == FALSE && no_pagezero == FALSE &&
+ 		   (seg1addr_specified == FALSE || seg1addr != 0)){
+ 		    pagezero_segment.filename = outputfile;
+ 		    pagezero_segment.addr_set = TRUE;
+@@ -945,6 +945,12 @@ layout_segments(void)
+ 		    if(filetype == MH_EXECUTE &&
+ 		       pagezero_segment.addr_set == TRUE)
+ 			first_msg->sg.vmaddr = pagezero_segment.sg.vmsize;
++		    /*
++		     * With -no_pagezero, leave the first page unmapped as
++		     * NeXTSTEP 0.8 programs do: start at segalign.
++		     */
++		    else if(filetype == MH_EXECUTE && no_pagezero == TRUE)
++			first_msg->sg.vmaddr = segalign;
+ 		    else{
+ 			if(segs_read_only_addr_specified){
+ 			    if((first_msg->sg.initprot & VM_PROT_WRITE) == 0)
+diff --git a/cctools/ld/ld.c b/cctools/ld/ld.c
+index b0ac39c..4d23e5d 100644
+--- a/cctools/ld/ld.c
++++ b/cctools/ld/ld.c
+@@ -305,6 +305,7 @@ __private_extern__ unsigned long segalign = 0x2000;
+ __private_extern__ enum bool segalign_specified = FALSE;
+ #endif /* !defined(RLD) */
+ __private_extern__ unsigned long pagezero_size = 0;
++__private_extern__ enum bool no_pagezero = FALSE;
+ 
+ /* The default section alignment */
+ __private_extern__ unsigned long defaultsectalign = DEFAULTSECTALIGN;
+@@ -866,6 +867,9 @@ char *envp[])
+ 		    if(strcmp(p, "noflush") == 0){
+ 			flush = FALSE;
+ 		    }
++		    else if(strcmp(p, "no_pagezero") == 0){
++			no_pagezero = TRUE;
++		    }
+ 		    else if(strcmp(p, "nofixprebinding") == 0){
+ 			no_fix_prebinding = TRUE;
+ 		    }
+@@ -1869,6 +1873,8 @@ char *envp[])
+ 		    if(strcmp(p, "v") == 0){
+ 			vflag = TRUE;
+ 			printf("Apple Inc. version %s\n", apple_version);
++			/* The ld64 form, which build tools such as meson look for. */
++			fprintf(stderr, "@(#)PROGRAM:ld_classic  PROJECT:ld_classic-877.8\n");
+ 		    }
+ 		    else
+ 			goto unknown_flag;
+diff --git a/cctools/ld/ld.h b/cctools/ld/ld.h
+index 2a54fe9..3fa822e 100644
+--- a/cctools/ld/ld.h
++++ b/cctools/ld/ld.h
+@@ -242,6 +242,8 @@ __private_extern__ enum bool segalign_specified;
+ #endif /* !defined(RLD) */
+ /* The size of pagezero from the -pagezero_size flag */
+ __private_extern__ unsigned long pagezero_size;
++/* -no_pagezero: make no __PAGEZERO segment (for NeXTSTEP 0.8) */
++__private_extern__ enum bool no_pagezero;
+ /* The maximum segment alignment allowed to be specified, in hex */
+ #define MAXSEGALIGN		0x8000
+ /* The default section alignment */
+diff --git a/cctools/ld/pass1.c b/cctools/ld/pass1.c
+index 408f766..8b49814 100644
 --- a/cctools/ld/pass1.c
 +++ b/cctools/ld/pass1.c
-@@ -6003,6 +6003,16 @@
+@@ -6003,6 +6003,16 @@ symbol_address_compare (void *fail_p, const void *a_p, const void *b_p)
      return 0;
  }
  
@@ -17,7 +89,7 @@
  /*
   * read_dwarf_info looks for DWARF sections in cur_obj and if found,
   * fills in the dwarf_name and dwarf_comp_dir fields in cur_obj.
-@@ -6129,8 +6139,9 @@
+@@ -6129,8 +6139,9 @@ read_dwarf_info(void)
    sst = allocate (sizeof (struct nlist *) * cur_obj->symtab->nsyms);
    for (i = 0; i < cur_obj->symtab->nsyms; i++)
      sst[i] = st + i;
@@ -29,30 +101,8 @@
    if (has_stabs) {
      error_with_cur_obj("has both STABS and DWARF debugging info");
      free (sst);
---- a/cctools/ld/ld.c
-+++ b/cctools/ld/ld.c
-@@ -1869,6 +1869,8 @@
- 		    if(strcmp(p, "v") == 0){
- 			vflag = TRUE;
- 			printf("Apple Inc. version %s\n", apple_version);
-+			/* The ld64 form, which build tools such as meson look for. */
-+			fprintf(stderr, "@(#)PROGRAM:ld_classic  PROJECT:ld_classic-877.8\n");
- 		    }
- 		    else
- 			goto unknown_flag;
---- a/cctools/libstuff/macosx_deployment_target.c
-+++ b/cctools/libstuff/macosx_deployment_target.c
-@@ -154,8 +154,10 @@
- 	value->minor = 0;
- 	value->name = allocate(strlen("10.6") + 1);
- 	strcpy(value->name, "10.6");
-+#ifdef __APPLE__
- 	warning("unknown value returned by sysctl() for kern.osrelease: %s "
- 		"ignored (using %s)", osversion, value->name);
-+#endif
- 	/* fall through to also warn about a possble bad user value */
- 
- warn_if_bad_user_values:
+diff --git a/cctools/ld/uuid.c b/cctools/ld/uuid.c
+index cffaf35..3b14777 100644
 --- a/cctools/ld/uuid.c
 +++ b/cctools/ld/uuid.c
 @@ -27,7 +27,6 @@
@@ -63,7 +113,7 @@
  #else
  #include <mach-o/loader.h>
  #endif /* !(defined(KLD) && defined(__STATIC__)) */
-@@ -43,6 +42,7 @@
+@@ -43,6 +42,7 @@ uint8_t *uuid)
  #if defined(KLD) && defined(__STATIC__)
      memset(uuid, '\0', sizeof(struct uuid_command));
  #else 
@@ -72,3 +122,18 @@
 +    memset(uuid, '\0', 16);
  #endif 
  }
+diff --git a/cctools/libstuff/macosx_deployment_target.c b/cctools/libstuff/macosx_deployment_target.c
+index f8cd0f6..c56e702 100644
+--- a/cctools/libstuff/macosx_deployment_target.c
++++ b/cctools/libstuff/macosx_deployment_target.c
+@@ -154,8 +154,10 @@ bad_system_value:
+ 	value->minor = 0;
+ 	value->name = allocate(strlen("10.6") + 1);
+ 	strcpy(value->name, "10.6");
++#ifdef __APPLE__
+ 	warning("unknown value returned by sysctl() for kern.osrelease: %s "
+ 		"ignored (using %s)", osversion, value->name);
++#endif
+ 	/* fall through to also warn about a possble bad user value */
+ 
+ warn_if_bad_user_values:

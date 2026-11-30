@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
 
   // Time.
   time_t t = time(NULL);
-  CHECK(t > 946684800); // after 2000
+  CHECK(t > 567993600); // after 1988 (old systems can have an old clock)
   struct timeval tv;
   CHECK(gettimeofday(&tv, NULL) == 0 && tv.tv_sec >= t && tv.tv_usec < 1000000);
   CHECK(getpid() > 0);
