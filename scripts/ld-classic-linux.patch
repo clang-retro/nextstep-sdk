@@ -1,0 +1,74 @@
+--- a/cctools/ld/pass1.c
++++ b/cctools/ld/pass1.c
+@@ -6003,6 +6003,16 @@
+     return 0;
+ }
+ 
++/* The thunk for symbol_address_compare_glibc. */
++static void *qsort_r_thunk;
++
++/* Compare two symbols by address for qsort, without BSD qsort_r. */
++static int
++symbol_address_compare_glibc (const void *a_p, const void *b_p)
++{
++  return symbol_address_compare (qsort_r_thunk, a_p, b_p);
++}
++
+ /*
+  * read_dwarf_info looks for DWARF sections in cur_obj and if found,
+  * fills in the dwarf_name and dwarf_comp_dir fields in cur_obj.
+@@ -6129,8 +6139,9 @@
+   sst = allocate (sizeof (struct nlist *) * cur_obj->symtab->nsyms);
+   for (i = 0; i < cur_obj->symtab->nsyms; i++)
+     sst[i] = st + i;
+-  qsort_r (sst, cur_obj->symtab->nsyms, sizeof (struct nlist *), &has_stabs,
+-	   symbol_address_compare);
++  qsort_r_thunk = &has_stabs;
++  qsort (sst, cur_obj->symtab->nsyms, sizeof (struct nlist *),
++	 symbol_address_compare_glibc);
+   if (has_stabs) {
+     error_with_cur_obj("has both STABS and DWARF debugging info");
+     free (sst);
+--- a/cctools/ld/ld.c
++++ b/cctools/ld/ld.c
+@@ -1869,6 +1869,8 @@
+ 		    if(strcmp(p, "v") == 0){
+ 			vflag = TRUE;
+ 			printf("Apple Inc. version %s\n", apple_version);
++			/* The ld64 form, which build tools such as meson look for. */
++			fprintf(stderr, "@(#)PROGRAM:ld_classic  PROJECT:ld_classic-877.8\n");
+ 		    }
+ 		    else
+ 			goto unknown_flag;
+--- a/cctools/libstuff/macosx_deployment_target.c
++++ b/cctools/libstuff/macosx_deployment_target.c
+@@ -154,8 +154,10 @@
+ 	value->minor = 0;
+ 	value->name = allocate(strlen("10.6") + 1);
+ 	strcpy(value->name, "10.6");
++#ifdef __APPLE__
+ 	warning("unknown value returned by sysctl() for kern.osrelease: %s "
+ 		"ignored (using %s)", osversion, value->name);
++#endif
+ 	/* fall through to also warn about a possble bad user value */
+ 
+ warn_if_bad_user_values:
+--- a/cctools/ld/uuid.c
++++ b/cctools/ld/uuid.c
+@@ -27,7 +27,6 @@
+ #include <stdint.h>
+ #include <string.h>
+ #if !(defined(KLD) && defined(__STATIC__))
+-#include <uuid/uuid.h>
+ #else
+ #include <mach-o/loader.h>
+ #endif /* !(defined(KLD) && defined(__STATIC__)) */
+@@ -43,6 +42,7 @@
+ #if defined(KLD) && defined(__STATIC__)
+     memset(uuid, '\0', sizeof(struct uuid_command));
+ #else 
+-    uuid_generate_random((void *)uuid);
++    /* No libuuid on the host: write a zero UUID. NeXT does not use it. */
++    memset(uuid, '\0', 16);
+ #endif 
+ }

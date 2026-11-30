@@ -1,0 +1,98 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 clang-retro contributors
+#
+# Build the NeXTSTEP sysroots for static command-line programs: picolibc
+# with its NeXTSTEP layer and the compiler-rt builtins, for the 68k and the
+# i386.
+#
+#   BIN=... LLVM_SRC=... PICOLIBC_SRC=... ./build-sysroot.sh OUT [ARCH...]
+#
+#   ARCH          m68k, i386 or both (the default)
+#   BIN           directory with clang, llvm-ar and the other LLVM tools
+#                 (clang-retro/llvm, with the M68k and X86 back ends)
+#   LLVM_SRC      clang-retro/llvm checkout (compiler-rt)
+#   PICOLIBC_SRC  clang-retro/picolibc checkout
+#   WORK          build directory (default: ./build)
+#
+# OUT gets one sysroot for each processor, as clang's NeXTSTEP driver
+# expects (put them next to clang's bin directory, or pass --sysroot):
+#
+#   OUT/ARCH-next-nextstep/usr/include/  picolibc's headers
+#   OUT/ARCH-next-nextstep/usr/lib/      crt0.o, libc.a, libm.a and
+#                                        libclang_rt.builtins.a
+#
+# Everything in them can be redistributed. Nothing from NeXT is used.
+set -e
+out=${1:?usage: build-sysroot.sh OUT [ARCH...]}
+shift
+: "${BIN:?set BIN}" "${LLVM_SRC:?set LLVM_SRC}" "${PICOLIBC_SRC:?set PICOLIBC_SRC}"
+WORK=${WORK:-$PWD/build}
+mkdir -p "$out" "$WORK"
+out=$(cd "$out" && pwd) WORK=$(cd "$WORK" && pwd)
+PATH=$BIN:$PATH
+export PATH
+[ $# -gt 0 ] || set -- m68k i386
+
+for arch in "$@"; do
+  case $arch in
+  m68k) flags=-mcpu=68030 ;;
+  i386) flags=-march=i486 ;;
+  *) echo "unknown processor $arch (m68k or i386)" >&2; exit 1 ;;
+  esac
+  triple=$arch-next-nextstep3
+  root=$out/$arch-next-nextstep
+  w=$WORK/$arch
+  mkdir -p "$root/usr/include" "$root/usr/lib" "$w"
+
+  # picolibc, with its malloc on top of the NeXTSTEP layer's sbrk.
+  pb=$w/picolibc pi=$w/picolibc-install
+  rm -rf "$pb" "$pi"
+  meson setup "$pb" "$PICOLIBC_SRC" \
+    --cross-file "$PICOLIBC_SRC/scripts/cross-clang-$arch-next-nextstep.txt" \
+    -Dos-nextstep=true -Dmultilib=false -Dpicocrt=false \
+    -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=true \
+    -Dthread-local-storage=false -Dspecsdir=none -Dinitfini-array=false -Ddebug=false \
+    --prefix="$pi" >"$w/picolibc.log" 2>&1 ||
+    { tail -20 "$w/picolibc.log"; exit 1; }
+  ninja -C "$pb" install >>"$w/picolibc.log" 2>&1 ||
+    { grep -E 'error|FAILED' "$w/picolibc.log" | head -20; exit 1; }
+  cp -R "$pi/include/." "$root/usr/include/"
+  for f in libc.a libm.a crt0.o; do
+    cp "$pi/lib/$f" "$root/usr/lib/"
+  done
+
+  # compiler-rt builtins: soft floating point on the 68k, 64-bit division.
+  bb=$w/builtins
+  rm -rf "$bb"
+  cmake -G Ninja -S "$LLVM_SRC/compiler-rt/lib/builtins" -B "$bb" \
+    -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="$BIN/clang" -DCMAKE_ASM_COMPILER="$BIN/clang" \
+    -DCMAKE_CXX_COMPILER="$BIN/clang++" \
+    -DCMAKE_C_COMPILER_TARGET=$triple \
+    -DCMAKE_CXX_COMPILER_TARGET=$triple \
+    -DCMAKE_ASM_COMPILER_TARGET=$triple \
+    -DCMAKE_C_FLAGS="$flags --sysroot=$root" -DCMAKE_ASM_FLAGS="$flags --sysroot=$root" \
+    -DCMAKE_AR="$BIN/llvm-ar" -DCMAKE_RANLIB="$BIN/llvm-ranlib" \
+    -DCMAKE_NM="$BIN/llvm-nm" \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+    -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON -DCOMPILER_RT_BAREMETAL_BUILD=ON \
+    -DCOMPILER_RT_OS_DIR=nextstep -DLLVM_CMAKE_DIR="$BIN/../lib/cmake/llvm" \
+    >"$w/builtins.log" 2>&1 ||
+    { tail -20 "$w/builtins.log"; exit 1; }
+  ninja -C "$bb" >>"$w/builtins.log" 2>&1 ||
+    { grep -E 'error|FAILED' "$w/builtins.log" | head -20; exit 1; }
+  lib=$(ls "$bb"/lib/nextstep/libclang_rt.builtins*.a)
+  if [ "$arch" = i386 ]; then
+    # compiler-rt's x86 assembly for these conversions uses SSE2, which a
+    # 486 or Pentium has not got. Put the C versions in their place.
+    for f in floatdidf floatdisf floatdixf floatundidf floatundisf floatundixf; do
+      "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -c \
+        "$LLVM_SRC/compiler-rt/lib/builtins/$f.c" -o "$bb/$f.o"
+      "$BIN/llvm-ar" d "$lib" $("$BIN/llvm-ar" t "$lib" | grep "^$f\.S\.") || true
+      "$BIN/llvm-ar" r "$lib" "$bb/$f.o"
+    done
+  fi
+  cp "$lib" "$root/usr/lib/libclang_rt.builtins.a"
+  echo "sysroot written to $root"
+done
