@@ -14,8 +14,9 @@ Nothing from NeXT or Apple is in this repository or in the sysroots.
 
 | System | Processors | State |
 |---|---|---|
-| NeXTSTEP 3.3 | 68k, i386 | static programs work in nextstep-run.py |
-| NeXTSTEP 3.0 to 3.2, OPENSTEP 4.x | 68k, i386 | assumed to work; not checked |
+| NeXTSTEP 0.9 to 3.3, OPENSTEP 4.0 and 4.2 | 68k | tested on the real system in Previous |
+| NeXTSTEP 0.8 | 68k | link with `-Wl,-no_pagezero` |
+| NeXTSTEP 3.1 to 3.3, OPENSTEP 4.x | i386 | works in nextstep-run.py; not tested on the real system |
 | NeXTSTEP and OPENSTEP | SPARC, HP-PA | not supported |
 
 ## In short

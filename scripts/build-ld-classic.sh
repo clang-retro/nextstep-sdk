@@ -14,7 +14,8 @@
 # libraries (Debian and Ubuntu: g++-multilib). ld_classic keeps pointers in
 # 32-bit fields of the Mach-O symbol table, so it is a 32-bit program.
 # ld-classic-linux.patch replaces BSD qsort_r and libuuid, which a 32-bit
-# Linux build does not have.
+# Linux build does not have. It also adds the -no_pagezero option, which
+# makes a program with no __PAGEZERO segment for NeXTSTEP 0.8.
 set -e
 patch=$(cd "$(dirname "$0")" && pwd)/ld-classic-linux.patch
 PREFIX=${PREFIX:-$PWD/ld-classic}

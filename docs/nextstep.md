@@ -77,6 +77,24 @@ Example:
 clang runs `ld_classic -arch m68k -static -e start`. The linker gets
 `crt0.o`, your objects, `-lc`, the builtins and `-lc` again.
 
+For NeXTSTEP 0.8, add `-Wl,-no_pagezero`. The 0.8 kernel does not run a
+program that has a `__PAGEZERO` segment (the shell shows "syntax error"
+because the kernel does not accept the file as a program). With this
+option, the program starts at address 0x2000 and has no `__PAGEZERO`
+segment, as the programs of NeXTSTEP 0.8 do. NeXTSTEP 0.9 and later
+versions run programs with and without `__PAGEZERO`.
+
+The programs ran correctly on these systems in the Previous emulator:
+
+| System | 68030 (NeXT Computer) | 68040 (NeXTcube) |
+|---|---|---|
+| NeXTSTEP 0.8 | yes, with `-Wl,-no_pagezero` | not tested |
+| NeXTSTEP 0.9, 1.0, 1.0a, 2.0, 2.1 | yes | not tested |
+| NeXTSTEP 2.2 | yes | yes |
+| NeXTSTEP 3.0, 3.2, 3.3 | 3.3: yes | yes |
+| NeXTSTEP 3.1 | yes | not tested (Previous stops at boot) |
+| OPENSTEP 4.0, 4.2 | not tested | yes |
+
 ## Program format
 
 - The program is a Mach-O `MH_EXECUTE` file with no dynamic linker and no
@@ -119,16 +137,62 @@ processor and runs them in `tools/nextstep-run.py`. This tool emulates the
 CPU with unicorn and does the system calls on the host. Set
 `NEXTSTEP_RUN_TRACE=1` to show each system call.
 
-To copy a program to a NeXTSTEP disk, use an emulator such as Previous
-with a shared folder, or NFS, or FTP.
+## Run the tests on a real NeXTSTEP system
+
+`tools/previous-test.py` runs programs on a real NeXTSTEP or OPENSTEP
+system for the 68k, in the Previous emulator. It needs no user input.
+You must supply the NeXT ROM and a NeXTSTEP boot disk image. These are
+not redistributable, so do not use this tool in CI.
+
+The tool does these steps:
+
+1. It copies the programs into `/nstest` on the disk image.
+2. It adds a hook to `/etc/rc.local`. At boot, the hook runs the
+   programs one time, writes their output to `/nstest/out.txt` and halts
+   the system.
+3. It sets `/etc/hostconfig` for a system with no network (unless you
+   give `--network`).
+4. It starts Previous with no window, and reads `/nstest/out.txt` from
+   the disk image when the run is complete.
+
+The tool changes the disk image. Always give it a copy:
+
+    cp NS33_2GB.dd test.dd
+    PREVIOUS=.../previous tools/previous-test.py --machine cube040 \
+        test.dd Rev_2.5_v66.BIN tests-out/hello-m68k tests-out/abitest-m68k-O2
+
+Use `--machine cube030` with the Rev 1.0 ROM (`Rev_1.0_v41.BIN`) for a
+68030 system, and `--machine cube040` with the Rev 2.5 ROM
+(`Rev_2.5_v66.BIN`) for a 68040 system. A program built with
+`-mcpu=68040` does not run on a 68030 system: the kernel stops it with
+"cannot execute".
+
+Sometimes Previous stops after the kernel mounts the root file system,
+before `/etc/rc` runs. This also occurs with an unchanged disk image.
+The tool then starts Previous again (`--attempts`, default 4).
+
+To copy a program to a NeXTSTEP disk by hand, use `tools/nextufs.py put`
+(see below), or an emulator with a shared folder, or NFS, or FTP.
 
 ## Tools for disk images
 
-`tools/nextufs.py` reads files from a NeXT disk image (a NeXT disk label
-with a 4.3BSD file system). Use it to examine your own NeXTSTEP media:
+`tools/nextufs.py` reads and writes files on a NeXT disk image (a NeXT
+disk label with a 4.3BSD file system). Use it to examine your own
+NeXTSTEP media:
 
     tools/nextufs.py IMAGE ls /usr/lib
     tools/nextufs.py IMAGE get /usr/include/errno.h errno.h
+
+It can also copy files into a copy of an image:
+
+    tools/nextufs.py IMAGE mkdir /tests
+    tools/nextufs.py IMAGE put hello /tests/hello
+    tools/nextufs.py IMAGE check
+
+The `put` and `mkdir` commands keep the free maps and the summary counts
+correct. The `check` command compares them with the inodes, as fsck
+does, and shows each difference. Do not change an image while an
+emulator uses it.
 
 Do not put files from NeXT media in this repository.
 
@@ -147,4 +211,4 @@ Do not put files from NeXT media in this repository.
 - The C library uses only the BSD system calls. It does not use Mach
   calls.
 - SPARC and HP-PA are not supported. LLVM has no HP-PA back end.
-- The programs were not tested on a real NeXTSTEP system.
+- The i386 programs were not tested on a real NeXTSTEP system.
