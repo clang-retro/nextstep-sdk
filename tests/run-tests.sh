@@ -1,0 +1,83 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 clang-retro contributors
+#
+# Build the examples for NeXTSTEP on m68k and i386 and run them in
+# nextstep-run.py (a unicorn emulator for static NeXTSTEP programs).
+#
+#   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
+#
+# CC is clang from clang-retro/llvm, with ld_classic beside it or on PATH.
+# SYSROOT_DIR is the directory that holds m68k-next-nextstep and
+# i386-next-nextstep (made by build-sysroot.sh). ARCHS (default
+# "m68k i386") selects the architectures. OUT (default ./tests-out) gets
+# the programs and their output.
+set -e
+here=$(cd "$(dirname "$0")/.." && pwd)
+CC=${CC:-clang}
+: "${SYSROOT_DIR:?set SYSROOT_DIR}"
+ARCHS=${ARCHS:-m68k i386}
+PYTHON=${PYTHON:-python3}
+out=${1:-$PWD/tests-out}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+fail=0
+
+# Print a pass line.
+ok() { echo "ok   $*"; }
+# Print a fail line and record the failure.
+bad() { echo "FAIL $*"; fail=1; }
+
+# Run one program and check its exit status and output.
+# Arguments: name expected-status expected-text program args...
+check() {
+  name=$1 status=$2 text=$3 prog=$4
+  shift 4
+  set +e
+  (cd "$out" && ABITEST=yes "$PYTHON" "$here/tools/nextstep-run.py" "$prog" "$@") \
+    >"$out/$name.log" 2>&1
+  got=$?
+  set -e
+  if [ $got -ne "$status" ]; then
+    bad "$name (exit status $got, not $status)"; tail -5 "$out/$name.log"
+  elif grep -q FAIL "$out/$name.log"; then
+    bad "$name"; grep FAIL "$out/$name.log"
+  elif [ -n "$text" ] && ! grep -qF "$text" "$out/$name.log"; then
+    bad "$name (no \"$text\")"; tail -5 "$out/$name.log"
+  else
+    ok "$name"
+  fi
+}
+
+for arch in $ARCHS; do
+  case $arch in
+    m68k) cpus="68030 68040" ;;
+    i386) cpus="i486 pentium" ;;
+  esac
+  flags="--target=$arch-next-nextstep3 --sysroot=$SYSROOT_DIR/$arch-next-nextstep -Wall -Werror"
+  if $CC $flags -O2 "$here/examples/hello.c" -o "$out/hello-$arch"; then
+    ok "build hello-$arch"
+    check "hello-$arch" 0 "Hello from NeXTSTEP!" "./hello-$arch"
+  else
+    bad "build hello-$arch"
+  fi
+  for o in -O0 -O2 -Os; do
+    n=$arch$o
+    if $CC $flags $o "$here/examples/abitest.c" -o "$out/abitest-$n"; then
+      ok "build abitest-$n"
+      check "abitest-$n" 0 "abitest: destructor ran" "./abitest-$n" one "two words"
+    else
+      bad "build abitest-$n"
+    fi
+  done
+  for c in $cpus; do
+    case $arch in m68k) cf=-mcpu=$c ;; *) cf=-march=$c ;; esac
+    if $CC $flags $cf -O2 "$here/examples/abitest.c" -o "$out/abitest-$arch-$c"; then
+      ok "build abitest-$arch-$c"
+      check "abitest-$arch-$c" 0 "abitest: destructor ran" "./abitest-$arch-$c" one "two words"
+    else
+      bad "build abitest-$arch-$c"
+    fi
+  done
+done
+exit $fail
