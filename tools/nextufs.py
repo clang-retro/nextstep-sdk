@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Read and write files on a NeXTSTEP or OPENSTEP disk image (a 4.3BSD
 fast file system in a partition after a NeXT disk label).
 
