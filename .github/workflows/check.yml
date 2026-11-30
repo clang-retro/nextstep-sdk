@@ -49,8 +49,8 @@ jobs:
           sha=${asset#llvm-linux-}
           echo "LLVM_SHA=${sha%%-*}" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/llvm/bin/clang" --version
-          echo 'int x;' | "$RUNNER_TEMP/llvm/bin/clang" --target=m68k-next-nextstep3 \
-            -x c -c - -o /dev/null ||
+          "$RUNNER_TEMP/llvm/bin/clang" --target=m68k-next-nextstep3 -dM -E -x c /dev/null |
+            grep -q __NEXTSTEP__ ||
             { echo "::error::$asset has no NeXTSTEP target yet"; exit 1; }
       - name: Build ld_classic
         run: |
