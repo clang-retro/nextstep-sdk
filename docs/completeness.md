@@ -1,0 +1,122 @@
+# Completeness
+
+This document tells you how much of the NEXTSTEP developer API the SDK
+supplies, and how to measure it again.
+
+**Completeness: 8%** (276 of 3433 symbols). The value is the same for
+the 68k and the i386.
+
+## Reference
+
+The reference is the NEXTSTEP Developer 3.3 CD (`NEXTSTEP_Dev_3.3`). It
+contains the headers in `/NextDeveloper/Headers` and the libraries in
+`/lib` and `/usr/lib` for all processors.
+
+A symbol is in the reference when these conditions are all true:
+
+1. A library in `/lib` or `/usr/lib` defines the symbol. The tool reads
+   the table of contents (`__.SYMDEF`) of each archive, in the slice for
+   the processor. It does not read the profile libraries (`*_p.a`).
+2. The symbol is one of these two types:
+   - A C name. The C name must not start with an underscore, because
+     these names are reserved for the implementation (ANSI C 4.1.2.1).
+   - An Objective-C class (`.objc_class_name_NAME`).
+3. A header in `/NextDeveloper/Headers` declares the name. For a class,
+   the header must contain `@interface NAME`.
+
+Each symbol has one area. The area is the directory in
+`/NextDeveloper/Headers` that declares the name. If more than one
+directory declares the name, the area is the first of `ansi`, `bsd`,
+`mach`, `objc` and `streams`. If none of these declares it, the area is
+the first directory in alphabetical order.
+
+## Measurement
+
+A symbol is supplied when an archive or an object in the sysroot's
+`usr/lib` defines it as an external symbol. These are `crt0.o`,
+`libc.a`, `libm.a` and `libclang_rt.builtins.a`.
+
+The completeness is the number of supplied symbols divided by the number
+of reference symbols, rounded to the nearest whole percent. Each symbol
+has the same weight. An Objective-C class counts as one symbol. Its
+methods do not count, because they are not linker symbols.
+
+The tool examines only the names. It does not examine the behavior of a
+function. A function that the SDK supplies can behave differently from
+NeXT's function.
+
+## Result
+
+Measured on 1 December 2026 with clang-retro/llvm `2246ac1e1`,
+clang-retro/picolibc `a2443ec` and this repository's `build-sysroot.sh`.
+
+| Area | Symbols | Supplied | Coverage |
+|---|---:|---:|---:|
+| `dpsclient` | 976 | 0 | 0% |
+| `bsd` | 572 | 96 | 17% |
+| `ri` | 358 | 0 | 0% |
+| `appkit` | 290 | 0 | 0% |
+| `ansi` | 192 | 176 | 92% |
+| `mach` | 159 | 0 | 0% |
+| `objc` | 119 | 0 | 0% |
+| `netinfo` | 116 | 0 | 0% |
+| `sound` | 99 | 0 | 0% |
+| `foundation` | 84 | 0 | 0% |
+| `g++` | 68 | 2 | 3% |
+| `mach-o` | 61 | 0 | 0% |
+| `drivers` | 42 | 0 | 0% |
+| `db` | 39 | 0 | 0% |
+| `kernserv` | 35 | 2 | 6% |
+| `indexing` | 28 | 0 | 0% |
+| `streams` | 25 | 0 | 0% |
+| `btree` | 24 | 0 | 0% |
+| `driverkit` | 22 | 0 | 0% |
+| `mididriver` | 22 | 0 | 0% |
+| `3Dkit` | 18 | 0 | 0% |
+| `dbkit` | 18 | 0 | 0% |
+| `defaults` | 14 | 0 | 0% |
+| `soundkit` | 13 | 0 | 0% |
+| `servers` | 12 | 0 | 0% |
+| `machkit` | 9 | 0 | 0% |
+| `nikit` | 7 | 0 | 0% |
+| `store` | 6 | 0 | 0% |
+| `apps` | 2 | 0 | 0% |
+| `netware` | 1 | 0 | 0% |
+| `remote` | 1 | 0 | 0% |
+| `video` | 1 | 0 | 0% |
+| **Total** | **3433** | **276** | **8%** |
+
+The C library is almost complete. These are the gaps:
+
+- `ansi`: the symbols that are not supplied are NeXT extensions, for
+  example `malloc_size`, `malloc_good_size`, `mstats`, `vfree`,
+  `alloca` and `strcpyn`. There are also `sigsetjmp`, `siglongjmp` and
+  `ctermid`.
+- `bsd`: the SDK supplies the basic file, process, user, group and XDR
+  functions. It does not supply sockets, the resolver, RPC clients and
+  servers, or the BSD system calls that the C library does not use.
+- All other areas are 0%, or almost 0%. These areas need NeXT's shared
+  libraries (AppKit, Display PostScript, Objective-C, Foundation and the
+  kits), or the Mach calls. The SDK does not supply them. Refer to the
+  known limits in [nextstep.md](nextstep.md).
+
+## Measure again
+
+You must supply the NEXTSTEP Developer 3.3 CD image. It is not
+redistributable. The reference list that the tool makes contains names
+from the CD. Do not put the reference list in this repository.
+
+1. Make the reference list for each processor:
+
+       tools/completeness.py reference "NEXTSTEP Developer 3.3.iso" m68k > ref-m68k.txt
+       tools/completeness.py reference "NEXTSTEP Developer 3.3.iso" i386 > ref-i386.txt
+
+2. Build the sysroots. Refer to [nextstep.md](nextstep.md).
+
+3. Measure each sysroot. Set `NM` to the `llvm-nm` of clang-retro/llvm:
+
+       NM=.../bin/llvm-nm tools/completeness.py measure ref-m68k.txt OUT/m68k-next-nextstep --markdown
+       NM=.../bin/llvm-nm tools/completeness.py measure ref-i386.txt OUT/i386-next-nextstep --markdown
+
+4. Put the new table and the new total in this document, and the new
+   total in `README.md`.
