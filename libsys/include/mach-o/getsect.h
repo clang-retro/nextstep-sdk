@@ -11,8 +11,9 @@ extern "C" {
 #endif
 const struct section *getsectbyname(const char *segname, const char *sectname);
 char *getsectdata(const char *segname, const char *sectname, int *size);
-const struct section *getsectbynamefromheader(const struct mach_header *mhp,
-                                              const char *segname, const char *sectname);
+char *getsectdatafromlib(const char *libname, const char *segname, const char *sectname, int *size);
+const struct section *getsectbynamefromheader(const struct mach_header *mhp, const char *segname,
+                                              const char *sectname);
 char *getsectdatafromheader(const struct mach_header *mhp, const char *segname,
                             const char *sectname, int *size);
 const struct segment_command *getsegbyname(const char *segname);

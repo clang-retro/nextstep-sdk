@@ -120,6 +120,7 @@ class Machine:
         self.setup_stack([path] + argv)
         self.fds = {0: 0, 1: 1, 2: 2}
         self.fake_ttys = {}  # descriptor: [termios bytes, pgrp, window size bytes]
+        self.rlimits = {r: (0x7FFFFFFF, 0x7FFFFFFF) for r in range(6)}  # 4.3BSD limits
         self.sigvecs = [(0, 0, 0)] * 32  # handler, mask, flags
         self.sigmask = 0       # bit n - 1 blocks signal n
         self.sigpending = 0
@@ -697,6 +698,19 @@ class Machine:
             raise OSError(errno.EINVAL, "fcntl")
         if num == 93:  # select
             return self.select(a)
+        if num == 130:  # ftruncate
+            os.ftruncate(self.fd(a[0]), a[1])
+            return 0
+        if num in (144, 145):  # getrlimit, setrlimit: a table in the emulator
+            if not 0 <= a[0] < 6:
+                raise OSError(errno.EINVAL, "rlimit")
+            if num == 145:
+                self.rlimits[a[0]] = struct.unpack(self.end + "ii", uc.mem_read(a[1], 8))
+            else:
+                uc.mem_write(a[1], struct.pack(self.end + "ii", *self.rlimits[a[0]]))
+            return 0
+        if num == 44:  # profil: accepted, but the emulator does not count
+            return 0
         if num == 156:  # getdirentries
             return self.getdirentries(a)
         print(f"nextstep-run: system call {num} is not known", file=sys.stderr)

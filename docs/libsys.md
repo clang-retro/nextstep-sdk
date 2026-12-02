@@ -17,6 +17,11 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Time, timers and resources | `src/bsd/time.c` | `getitimer`, `setitimer`, `utimes`, `utime`, `settimeofday`, `adjtime`, `getrusage`, `getrlimit`, `setrlimit`, `wait4`, `wait3`, `waitpid`, `select`, `usleep`, `alarm`, `ualarm`, `times` |
 | Clocks and polling | `src/bsd/clock.c`, `src/bsd/poll.c` | `clock_gettime`, `clock_getres`, `clock_settime`, `nanosleep`, `poll` |
 | Terminal library names | `src/bsd/termcap.c` | `tputs`, `Def_term`, `My_term` |
+| Profiling | `src/bsd/monitor.c` | `monstartup`, `monitor`, `moncontrol`, `moncount`, `monaddition`, `monoutput`, `moninit`, `monreset` |
+| Resource limits (4.2BSD) | `src/bsd/vlimit.c` | `vlimit` |
+| Exported file systems | `src/bsd/exportent.c` | `setexportent`, `getexportent`, `getexportopt`, `addexportent`, `remexportent`, `endexportent` |
+| Mail aliases | `src/bsd/aliasdb.c` | `alias_setent`, `alias_getent`, `alias_getbyname`, `alias_endent` |
+| Printers | `src/bsd/printerdb.c` | `prdb_set`, `prdb_get`, `prdb_getbyname`, `prdb_end` |
 | Signal masks | `src/bsd/signal.c` | `sigblock`, `sigsetmask`, `sigpause`, `pause`, and the functions of the `sigemptyset` group |
 | Signals | `src/bsd/sigvec.c`, `src/bsd/sigtramp.S` | `sigvec`, `sigstack`, `sigreturn`, `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `signal`, `siginterrupt`, `raise` |
 | Terminal calls | `src/bsd/termios.c` | `tcgetattr`, `tcsetattr`, `cfgetispeed`, `cfgetospeed`, `cfsetispeed`, `cfsetospeed`, `cfsetspeed`, `cfmakeraw`, `tcdrain`, `tcflow`, `tcflush`, `tcsendbreak`, `tcgetpgrp`, `tcsetpgrp`, `tcgetwinsize`, `tcsetwinsize`, `gtty`, `stty` |
@@ -42,7 +47,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Exceptions | `src/objc/error.c` | `NX_DURING`, `NX_HANDLER`, `NX_RAISE` and the other macros of `objc/error.h`, `NXSetExceptionRaiser`, `NXGetExceptionRaiser`, `NXDefaultExceptionRaiser`, `NXAllocErrorData`, `NXResetErrorData` |
 | Hash tables | `src/objc/hashtable.c` | `NXCreateHashTable` and the other `NXHash` functions, the prototypes, `NXUniqueString` and its related functions, `NXCopyStringBuffer` |
 | Streams | `src/streams/` | `NXOpenFile`, `NXOpenMemory`, `NXMapFile`, `NXSaveToFile`, `NXGetMemoryBuffer`, `NXCloseMemory`, `NXGetStreamOnSection`, `NXFlush`, `NXSeek`, `NXTell`, `NXUngetc`, `NXClose`, `NXPrintf`, `NXVPrintf`, `NXScanf`, `NXVScanf`, `NXRegisterPrintfProc` |
-| Mach-O | `src/macho/` | the `swap_` functions, `NXGetAllArchInfos`, `NXGetLocalArchInfo`, `NXGetArchInfoFromName`, `NXGetArchInfoFromCpuType`, `NXFindBestFatArch`, `NXCombineCpuSubtypes`, `getsectbyname`, `getsectdata`, `getsegbyname`, `getmachheaders`, `nlist` |
+| Mach-O | `src/macho/` | the `swap_` functions, `NXGetAllArchInfos`, `NXGetLocalArchInfo`, `NXGetArchInfoFromName`, `NXGetArchInfoFromCpuType`, `NXFindBestFatArch`, `NXCombineCpuSubtypes`, `getsectbyname`, `getsectdata`, `getsectdatafromlib`, `getsegbyname`, `getmachheaders`, `nlist` |
 | Btree comparators | `src/btree/compare.c` | `IXCompareStrings`, `IXCompareMonocaseStrings`, `IXCompareBytes` and the comparators for numbers |
 | Mach traps | `src/mach/traps.S` | `task_self`, `thread_self`, `thread_reply`, `task_notify`, `mach_task_self`, `mach_thread_self`, `mach_host_self`, `mach_reply_port`, `host_self`, `host_priv_self`, `device_master_self`, `task_by_pid`, `init_process`, `map_fd`, `mach_swapon`, `kern_timestamp`, `swtch`, `swtch_pri`, `thread_switch`, `msg_send_trap`, `msg_receive_trap`, `msg_rpc_trap`, `mach_msg_trap` |
 | Mach messages | `src/mach/msg.c` | `msg_send`, `msg_receive`, `msg_rpc`, `mach_msg` |
@@ -217,6 +222,49 @@ calls (`FIONREAD`, `FIONBIO`, `FIOASYNC`). The kernel window size is
 to `tcgetwinsize` and `tcsetwinsize`, which change between the kernel
 structure and picolibc's `struct winsize`.
 
+## Separate libraries
+
+Each directory `libsys/lib/NAME` becomes the library `libNAME.a` in
+the sysroot, not a part of `libc.a`. Link these libraries with an
+option:
+
+| Library | Option | Header | Contents |
+|---|---|---|---|
+| `libmp.a` | `-lmp` | `mp.h` | The 4.3BSD multiple-precision integers: `itom`, `xtom`, `mtox`, `mfree`, `xalloc`, `madd`, `msub`, `mult`, `mdiv`, `sdiv`, `msqrt`, `gcd`, `invert`, `rpow`, `mcmp`, `move`, `min`, `omin`, `mout`, `omout`, `fmout`, `m_in`, `m_out` |
+
+`libmp.a` does not have `pow` and `fmin`, because these names are the
+C functions of `libm.a`. Use `rpow` and `m_in`.
+
+## Profiling
+
+`monstartup(low, high)` starts the count of the program counter (with
+the kernel call `profil`) in a histogram. It has one counter for each
+4 bytes of text. `moninit` calls `monstartup` for all of the `__TEXT`
+segment. `moncount(from, self)` counts one call. `monoutput(file)`
+writes the counts in the 4.3BSD `gmon.out` format for `gprof`: the
+header (low address, high address, size of the header and the
+histogram), the histogram, and the arcs (from address, function
+address, count). `monaddition` adds a range for the call counts only.
+`monitor` is the older interface for `prof`. It writes `mon.out`.
+
+clang does not add the `moncount` calls to the functions. A program
+must call `moncount` itself to get a call graph.
+
+## Data bases in files
+
+NeXTSTEP reads the mail aliases and the printers from NetInfo. libsys
+reads them from files:
+
+- `alias_getent` reads `/etc/aliases` (`name: address, address`). A
+  line that starts with white space continues the entry.
+  `alias_local` is always 1.
+- `prdb_get` reads `/etc/printcap`. Each field `key=value` or
+  `key#number` gives a property. A flag gives a property with an empty
+  value. The argument of `prdb_set` is not used.
+- The export functions read and write `/etc/xtab`. Each line has the
+  directory and the options. `addexportent` writes `-` before the
+  options.
+
 ## Curses
 
 The NeXTSTEP curses library is not in libsys. When `build-sysroot.sh`
@@ -288,8 +336,10 @@ values for each call:
   them.
 - `cfmakeraw` and `cfsetspeed` are not in picolibc's `<termios.h>`.
   Declare them in your program.
-- The signals, the terminal calls, the clocks, `poll` and curses were
-  tested only in `nextstep-run.py`. `lockf` was not tested.
+- The signals, the terminal calls, the clocks, `poll`, curses and the
+  profiling functions were tested only in `nextstep-run.py`, which does
+  not count the program counter. `alias_getent` and `prdb_get` were
+  tested only on the host. `lockf` was not tested.
 - The network data base functions read only the files in `/etc`. They
   do not read NetInfo, and they do not ask a DNS server. Use
   `res_query` or `res_search` to ask a DNS server.

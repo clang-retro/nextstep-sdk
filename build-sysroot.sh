@@ -24,8 +24,8 @@
 #   OUT/ARCH-next-nextstep/usr/include/  picolibc's headers and the
 #                                        headers of libsys
 #   OUT/ARCH-next-nextstep/usr/lib/      crt0.o, libc.a (picolibc and
-#                                        libsys), libm.a and
-#                                        libclang_rt.builtins.a
+#                                        libsys), libm.a, libmp.a
+#                                        and libclang_rt.builtins.a
 #
 # libsys (libsys/ in this repository) is the NeXTSTEP system layer: the
 # BSD calls that picolibc does not make, the Mach calls and NeXT's own
@@ -90,6 +90,19 @@ for arch in "$@"; do
     libos_fallback_raise.c.o libos_fallback_sigprocmask.c.o \
     libc_stdlib_random.c.o libc_stdlib_srandom.c.o
   "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
+  # Each directory libsys/lib/NAME is a separate library, libNAME.a (for
+  # example libmp.a), as in NeXTSTEP.
+  for d in "$here"/libsys/lib/*/; do
+    name=$(basename "$d")
+    rm -rf "$lb-$name"
+    mkdir -p "$lb-$name"
+    for src in "$d"*.c; do
+      "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror -c "$src" \
+        -o "$lb-$name/$(basename "$src").o"
+    done
+    rm -f "$root/usr/lib/lib$name.a"
+    "$BIN/llvm-ar" rcs "$root/usr/lib/lib$name.a" "$lb-$name"/*.o
+  done
   # A name that both picolibc and libsys define would stop the link.
   dups=$("$BIN/llvm-nm" -g --defined-only "$root/usr/lib/libc.a" 2>/dev/null |
     awk 'NF == 3 { print $3 }' | sort | uniq -d)
