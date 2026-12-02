@@ -45,9 +45,10 @@ Do this step:
 The script makes `OUT/m68k-next-nextstep` and `OUT/i386-next-nextstep`.
 Each sysroot has:
 
-- `usr/include`: the picolibc headers.
+- `usr/include`: the picolibc headers and the libsys headers.
 - `usr/lib/crt0.o`: the start code.
-- `usr/lib/libc.a` and `usr/lib/libm.a`: picolibc.
+- `usr/lib/libc.a`: picolibc and libsys (refer to [libsys.md](libsys.md)).
+- `usr/lib/libm.a`: picolibc's mathematics library.
 - `usr/lib/libclang_rt.builtins.a`: the compiler-rt builtins.
 
 If `OUT` is the parent of the clang `bin` directory, clang finds the
@@ -132,8 +133,8 @@ Do this step:
 
     CC=.../bin/clang SYSROOT_DIR=OUT tests/run-tests.sh [TESTOUT]
 
-The script compiles `examples/hello.c` and `examples/abitest.c` for each
-processor and runs them in `tools/nextstep-run.py`. This tool emulates the
+The script compiles `examples/hello.c`, `examples/abitest.c` and
+`examples/systest.c` for each processor and runs them in `tools/nextstep-run.py`. This tool emulates the
 CPU with unicorn and does the system calls on the host. Set
 `NEXTSTEP_RUN_TRACE=1` to show each system call.
 
@@ -209,6 +210,7 @@ Do not put files from NeXT media in this repository.
   Thus you cannot mix floating-point functions with code from NeXT's
   compiler.
 - The C library uses only the BSD system calls. It does not use Mach
-  calls.
+  calls. Signal handlers do not get signals from the kernel. Refer to
+  the limits in [libsys.md](libsys.md).
 - SPARC and HP-PA are not supported. LLVM has no HP-PA back end.
 - The i386 programs were not tested on a real NeXTSTEP system.

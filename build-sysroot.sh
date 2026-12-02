@@ -18,9 +18,15 @@
 # OUT gets one sysroot for each processor, as clang's NeXTSTEP driver
 # expects (put them next to clang's bin directory, or pass --sysroot):
 #
-#   OUT/ARCH-next-nextstep/usr/include/  picolibc's headers
-#   OUT/ARCH-next-nextstep/usr/lib/      crt0.o, libc.a, libm.a and
+#   OUT/ARCH-next-nextstep/usr/include/  picolibc's headers and the
+#                                        headers of libsys
+#   OUT/ARCH-next-nextstep/usr/lib/      crt0.o, libc.a (picolibc and
+#                                        libsys), libm.a and
 #                                        libclang_rt.builtins.a
+#
+# libsys (libsys/ in this repository) is the NeXTSTEP system layer: the
+# BSD calls that picolibc does not make, the Mach calls and NeXT's own
+# C interfaces. Its objects go into libc.a.
 #
 # Everything in them can be redistributed. Nothing from NeXT is used.
 set -e
@@ -61,6 +67,27 @@ for arch in "$@"; do
   for f in libc.a libm.a crt0.o; do
     cp "$pi/lib/$f" "$root/usr/lib/"
   done
+
+  # libsys: its headers go over picolibc's, and its objects go into
+  # libc.a.
+  here=$(cd "$(dirname "$0")" && pwd)
+  cp -R "$here/libsys/include/." "$root/usr/include/"
+  lb=$w/libsys
+  rm -rf "$lb"
+  mkdir -p "$lb"
+  for src in $(cd "$here/libsys/src" && find . -name '*.c' -o -name '*.S' | sort); do
+    obj=$lb/$(echo "$src" | sed 's|^\./||; s|/|_|g').o
+    "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror \
+      -c "$here/libsys/src/$src" -o "$obj"
+  done
+  "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
+  # A name that both picolibc and libsys define would stop the link.
+  dups=$("$BIN/llvm-nm" -g --defined-only "$root/usr/lib/libc.a" 2>/dev/null |
+    awk 'NF == 3 { print $3 }' | sort | uniq -d)
+  if [ -n "$dups" ]; then
+    echo "libc.a defines these names more than one time:" $dups >&2
+    exit 1
+  fi
 
   # compiler-rt builtins: soft floating point on the 68k, 64-bit division.
   bb=$w/builtins
