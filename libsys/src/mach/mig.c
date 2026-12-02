@@ -93,6 +93,7 @@ __nx_mig_begin(struct nx_mig *m, port_t target, int id)
     m->pos = sizeof(msg_header_t);
     m->complex = 0;
     m->size = 0;
+    m->reply = PORT_NULL;
 }
 
 /* Return the number of bytes for n values of bits bits, rounded up to a
@@ -179,7 +180,7 @@ __nx_mig_call(struct nx_mig *m)
 
     m->u.head.msg_simple = !m->complex;
     m->u.head.msg_size = m->pos;
-    m->u.head.msg_local_port = mig_get_reply_port();
+    m->u.head.msg_local_port = m->reply != PORT_NULL ? m->reply : mig_get_reply_port();
     r = msg_rpc(&m->u.head, MSG_OPTION_NONE, sizeof(m->u), 0, 0);
     if (r != RCV_SUCCESS) {
         if (r == RCV_INVALID_PORT)

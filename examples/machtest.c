@@ -2,9 +2,11 @@
 /* Copyright (c) 2026 clang-retro contributors */
 /*
  * Checks the Mach part of libsys: the traps, the kernel calls (MIG
- * messages), mach_init and the error messages. Prints one line per
+ * messages), mach_init, the error messages and the C threads. Prints one line per
  * failure and a summary.
  */
+#include <mach/cthreads.h>
+#include <mach/exc_server.h>
 #include <mach/mach.h>
 #include <mach/mach_exception.h>
 #include <stdio.h>
@@ -135,6 +137,128 @@ test_errors(void)
     CHECK(strcmp(cpu, "MC680x0") == 0 && strcmp(sub, "MC68040") == 0);
 }
 
+static struct mutex lock = MUTEX_INITIALIZER;
+static struct condition ready = CONDITION_INITIALIZER;
+static volatile int counter, started;
+
+/* The body of a test thread: count to 1000 under the mutex, with a yield
+ * in each step, then wait until main says go. Return arg + 1. */
+static any_t
+worker(any_t arg)
+{
+    int i;
+
+    for (i = 0; i < 1000; i++) {
+        mutex_lock(&lock);
+        counter++;
+        mutex_unlock(&lock);
+        if (i % 100 == 0)
+            cthread_yield();
+    }
+    mutex_lock(&lock);
+    started++;
+    condition_wait(&ready, &lock);
+    mutex_unlock(&lock);
+    return (any_t)((long)arg + 1);
+}
+
+/* Checks the C threads: fork, mutex, condition, join, names and data. */
+static void
+test_cthreads(void)
+{
+    cthread_t t[3];
+    long sum = 0;
+    int i;
+
+    cthread_init();
+    CHECK(cthread_self() != NO_CTHREAD);
+    CHECK(strcmp(cthread_name(cthread_self()), "main") == 0);
+    CHECK(cthread_count() == 1);
+    for (i = 0; i < 3; i++) {
+        t[i] = cthread_fork(worker, (any_t)(long)(10 * i));
+        CHECK(t[i] != NO_CTHREAD);
+    }
+    CHECK(cthread_count() == 4);
+    cthread_set_name(t[0], "worker0");
+    CHECK(strcmp(cthread_name(t[0]), "worker0") == 0);
+    cthread_set_data(t[1], &sum);
+    CHECK(cthread_data(t[1]) == &sum);
+    while (started < 3)
+        cthread_yield();
+    CHECK(counter == 3000);
+    mutex_lock(&lock);
+    condition_broadcast(&ready);
+    mutex_unlock(&lock);
+    for (i = 0; i < 3; i++)
+        sum += (long)cthread_join(t[i]);
+    CHECK(sum == 1 + 11 + 21);
+    CHECK(cthread_count() == 1);
+    CHECK(mutex_try_lock(&lock) == 1);
+    CHECK(mutex_try_lock(&lock) == 0);
+    mutex_unlock(&lock);
+    cthread_set_errno_self(5);
+    CHECK(cthread_errno() == 5);
+}
+
+static int caught_exception, caught_code;
+
+/* Receives the exception from exc_server: replaces the default of the
+ * library. Returns KERN_SUCCESS. */
+kern_return_t
+catch_exception_raise(port_t exception_port, port_t thread, port_t task, int exception, int code,
+                      int subcode)
+{
+    (void)exception_port;
+    (void)thread;
+    (void)task;
+    (void)subcode;
+    caught_exception = exception;
+    caught_code = code;
+    return KERN_SUCCESS;
+}
+
+/* Checks exc_server with an exception message made here. */
+static void
+test_exc_server(void)
+{
+    static const msg_type_t port_type = {MSG_TYPE_PORT, 32, 1, 1, 0, 0, 0};
+    static const msg_type_t int_type = {MSG_TYPE_INTEGER_32, 32, 1, 1, 0, 0, 0};
+    struct {
+        msg_header_t head;
+        msg_type_t t1;
+        port_t thread;
+        msg_type_t t2;
+        port_t task;
+        msg_type_t t3;
+        int exception;
+        msg_type_t t4;
+        int code;
+        msg_type_t t5;
+        int subcode;
+    } in;
+    death_pill_t out;
+
+    memset(&in, 0, sizeof(in));
+    in.head.msg_size = sizeof(in);
+    in.head.msg_type = MSG_TYPE_RPC;
+    in.head.msg_local_port = 77;
+    in.head.msg_remote_port = 78;
+    in.head.msg_id = 2400;
+    in.t1 = in.t2 = port_type;
+    in.t3 = in.t4 = in.t5 = int_type;
+    in.thread = thread_self();
+    in.task = task_self();
+    in.exception = EXC_BAD_ACCESS;
+    in.code = 42;
+    CHECK(exc_server(&in.head, &out.Head));
+    CHECK(caught_exception == EXC_BAD_ACCESS && caught_code == 42);
+    CHECK(out.Head.msg_id == 2500 && out.Head.msg_remote_port == 77);
+    CHECK(out.RetCode == KERN_SUCCESS);
+    in.head.msg_id = 2401;
+    CHECK(!exc_server(&in.head, &out.Head));
+    CHECK(out.RetCode == MIG_BAD_ID);
+}
+
 /* Runs the checks and prints the summary. */
 int
 main(void)
@@ -143,6 +267,8 @@ main(void)
     test_vm();
     test_ports();
     test_errors();
+    test_cthreads();
+    test_exc_server();
     printf("machtest: %d of %d checks passed\n", checks - failures, checks);
     return failures != 0;
 }

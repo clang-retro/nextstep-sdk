@@ -32,9 +32,11 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Mach-O | `src/macho/` | the `swap_` functions, `NXGetAllArchInfos`, `NXGetLocalArchInfo`, `NXGetArchInfoFromName`, `NXGetArchInfoFromCpuType`, `NXFindBestFatArch`, `NXCombineCpuSubtypes`, `getsectbyname`, `getsectdata`, `getsegbyname`, `getmachheaders`, `nlist` |
 | Btree comparators | `src/btree/compare.c` | `IXCompareStrings`, `IXCompareMonocaseStrings`, `IXCompareBytes` and the comparators for numbers |
 | Mach traps | `src/mach/traps.S` | `task_self`, `thread_self`, `thread_reply`, `task_notify`, `mach_task_self`, `mach_thread_self`, `mach_host_self`, `mach_reply_port`, `host_self`, `host_priv_self`, `device_master_self`, `task_by_pid`, `init_process`, `map_fd`, `mach_swapon`, `kern_timestamp`, `swtch`, `swtch_pri`, `thread_switch`, `msg_send_trap`, `msg_receive_trap`, `msg_rpc_trap`, `mach_msg_trap` |
-| Mach messages | `src/mach/msg.c` | `msg_send`, `msg_receive`, `msg_rpc` |
+| Mach messages | `src/mach/msg.c` | `msg_send`, `msg_receive`, `msg_rpc`, `mach_msg` |
 | Mach kernel calls | `src/mach/mach_user.c`, `src/mach/host_user.c` | the `task_`, `thread_`, `vm_` and `port_` calls, `unix_pid`, `task_by_unix_pid`, `netipc_listen`, `netipc_ignore`, the `xxx_` calls, and the `host_`, `processor_` and `processor_set_` calls |
 | Mach support | `src/mach/init.c`, `src/mach/mig.c`, `src/mach/error.c` | `mach_init`, `task_self_`, `bootstrap_port`, `name_server_port`, `vm_page_size`, `slot_name`, the `mig_` functions, `mach_error_string`, `mach_error`, `mach_errormsg`, `mach_exception_string`, `mach_exception`, `mach_NeXT_exception_string`, `mach_NeXT_exception` |
+| C threads | `src/mach/cthreads.c`, `src/mach/lock.S` | `cthread_init`, `cthread_fork`, `cthread_join`, `cthread_detach`, `cthread_exit`, `cthread_yield`, `cthread_abort`, `cthread_name`, `cthread_set_name`, `cthread_count`, `cthread_limit`, `cthread_set_limit`, `cthread_priority`, `cthread_max_priority`, `cthread_errno`, `cthread_set_errno_self`, `cthread_sp`, `cthread_stack_mask`, `ur_cthread_self`, `spin_lock`, `spin_unlock`, `mutex_try_lock`, `mutex_wait_lock`, `condition_wait`, `cond_signal`, `cond_broadcast`, and the macros of `mach/cthreads.h` |
+| Exception messages | `src/mach/exc.c`, `src/mach/exc_catch.c` | `exception_raise`, `exc_server`, a default `catch_exception_raise` |
 
 The headers in `libsys/include` go into the sysroot after the picolibc
 headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
@@ -84,6 +86,20 @@ message ids and the argument types are those of the Mach 2.5 interface
 Mach call. It gets the port of the task, the bootstrap port and the page
 size.
 
+## How the C threads work
+
+`cthread_fork` makes a Mach thread with `thread_create`. It gives the
+thread a stack of 128 KB at an address that is a multiple of 128 KB, and
+sets the registers with `thread_set_state`. `ur_cthread_self` finds the
+thread from the stack pointer (`cthread_sp() & cthread_stack_mask`).
+
+A mutex is a lock word. One instruction sets and tests the word (`tas`
+on the 68k, `xchg` on the i386). A thread that waits for a mutex or a
+condition gives the processor to the other threads with `swtch_pri`.
+
+To use `exc_server`, write your own `catch_exception_raise`. The
+linker then uses your function and not the default one.
+
 ## Differences between picolibc and the kernel
 
 picolibc and the NeXTSTEP kernel use different types. libsys changes the
@@ -123,8 +139,14 @@ values for each call:
 - `NXMapFile` reads the file into memory. It does not map the file
   with `map_fd`.
 - `NXOpenPort` is not available.
-- The program has one reply port for Mach calls. The C threads are not
-  available.
+- The program has one reply port for Mach calls. Two threads must not
+  make Mach calls at the same time.
+- The C library (for example `malloc`, `stdio` and `errno`) is not safe
+  for threads. Use a mutex around these calls if more than one thread
+  uses them. `cthread_errno` keeps a separate error number for each
+  thread only if you set it with `cthread_set_errno_self`.
+- A detached thread keeps its stack after it stops. Use `cthread_join`
+  to release a thread.
 - The Mach calls were tested only in `nextstep-run.py`, which knows some
   of the calls and examines the format of each request. They were not
   tested on a real NeXTSTEP system.
@@ -138,6 +160,8 @@ pipes, directories, `getcwd`, internet addresses, the host data base,
 `sigsetjmp` and the C library additions. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
-Mach traps, the virtual memory, port, task, thread and host calls, and
-the error messages. `tests/run-tests.sh` runs the three programs in
+Mach traps, the virtual memory, port, task, thread and host calls, the
+error messages, the C threads and `exc_server`. `nextstep-run.py` runs
+the threads one at a time. It changes to the next thread at each
+`swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the three programs in
 `nextstep-run.py` for the 68k and the i386.

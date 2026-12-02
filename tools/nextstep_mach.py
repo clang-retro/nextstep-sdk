@@ -58,9 +58,22 @@ REQUESTS = {
     2601: [INT],                     # host_info
     2618: [],                        # host_kernel_version
     2622: [INT, BOOL],               # processor_set_max_priority
+    2016: [],                        # thread_terminate
+    2061: [],                        # thread_create
+    2063: [],                        # thread_resume
+    2619: [INT, BOOL],               # thread_priority
 }
 VM_BASE = 0x20000000
 KERNEL_VERSION = b"nextstep-run: emulated Mach kernel"
+
+
+def _i386_regs():
+    """Return the unicorn registers in the order of i386_thread_state_t
+    (the eight general registers, then eflags and eip)."""
+    from unicorn import x86_const as X
+    return [X.UC_X86_REG_EAX, X.UC_X86_REG_EBX, X.UC_X86_REG_ECX, X.UC_X86_REG_EDX,
+            X.UC_X86_REG_EDI, X.UC_X86_REG_ESI, X.UC_X86_REG_EBP, X.UC_X86_REG_ESP,
+            X.UC_X86_REG_EFLAGS, X.UC_X86_REG_EIP]
 
 
 class MachError(Exception):
@@ -73,13 +86,19 @@ class Mach:
     def __init__(self, machine):
         """Make the state for machine (a nextstep-run.py Machine)."""
         self.m = machine
+        self.I386_REGS = _i386_regs()
         self.uc = machine.uc
         self.end = machine.end
         self.page = 0x2000 if machine.m68k else 0x1000
         self.next_vm = VM_BASE
-        self.regions = {}
+        self.pages = set()  # the pages that vm_allocate mapped
         self.ports = {TASK: 3, THREAD: 3, HOST: 1, HOST_PRIV: 1, REPLY: 3, BOOTSTRAP: 1}
         self.next_port = 100
+        # The threads: port -> {"run": runnable, "ctx": saved registers,
+        # "regs": (flavor, words) from thread_set_state before the start}.
+        self.threads = {THREAD: {"run": True, "ctx": None, "regs": None}}
+        self.current = THREAD
+        self.switch = False
 
     # Type descriptors.
     def pack_type(self, name, size, number, inline=1, longform=0):
@@ -110,7 +129,7 @@ class Mach:
         if num in (10, 28):    # task_self, mach_task_self
             return TASK
         if num in (13, 27):    # thread_self, mach_thread_self
-            return THREAD
+            return self.current
         if num in (11, 26):    # thread_reply, mach_reply_port
             return REPLY
         if num in (29, 55):    # mach_host_self, host_self
@@ -118,8 +137,10 @@ class Mach:
         if num == 56:          # host_priv_self
             return HOST_PRIV
         if num in (59, 60):    # swtch_pri, swtch
+            self.switch = True
             return 0
         if num == 61:          # thread_switch
+            self.switch = True
             return KERN_SUCCESS
         if num == 22:          # msg_rpc_trap
             return self.rpc(*a[:4])
@@ -194,6 +215,51 @@ class Mach:
             raise MachError(f"request {mid}: items end at {pos}, size {size}")
         return items
 
+    # Threads.
+    I386_REGS = None
+
+    def maybe_switch(self):
+        """After a trap: give the processor to the next runnable thread if
+        the trap asked for it."""
+        if not self.switch:
+            return
+        self.switch = False
+        order = sorted(self.threads)
+        i = order.index(self.current)
+        nxt = None
+        for p in order[i + 1:] + order[:i]:
+            if self.threads[p]["run"]:
+                nxt = p
+                break
+        cur = self.threads[self.current]
+        if nxt is None:
+            if cur.get("dead"):
+                raise MachError("the last thread stopped")
+            return
+        if cur.get("dead"):
+            del self.threads[self.current]
+        else:
+            cur["ctx"] = self.uc.context_save()
+        t = self.threads[nxt]
+        self.current = nxt
+        if t["ctx"] is not None:
+            self.uc.context_restore(t["ctx"])
+            return
+        flavor, words = t["regs"]
+        words = [w & 0xFFFFFFFF for w in words]
+        if self.m.m68k:
+            from unicorn import m68k_const as M
+            regs = [getattr(M, f"UC_M68K_REG_D{i}") for i in range(8)] + \
+                [getattr(M, f"UC_M68K_REG_A{i}") for i in range(8)]
+            for r, w in zip(regs, words[:16]):
+                self.uc.reg_write(r, w)
+            self.uc.reg_write(M.UC_M68K_REG_PC, words[17])
+        else:
+            for r, w in zip(self.I386_REGS[:8], words[:8]):
+                self.uc.reg_write(r, w)
+            from unicorn import x86_const as X
+            self.uc.reg_write(X.UC_X86_REG_EIP, words[10])
+
     # Memory.
     def allocate(self, size, addr=None):
         """Map size bytes (rounded to pages) at addr or at a free address."""
@@ -202,7 +268,7 @@ class Mach:
             addr = self.next_vm
             self.next_vm += size + self.page
         self.uc.mem_map(addr, size)
-        self.regions[addr] = size
+        self.pages.update(range(addr, addr + size, self.page))
         return addr
 
     def ool(self, data):
@@ -224,9 +290,12 @@ class Mach:
             return KERN_SUCCESS, self.item_int(addr)
         if mid == 2023:  # vm_deallocate
             addr, size = v[0][0] & 0xFFFFFFFF, v[1][0]
-            if self.regions.get(addr) is None:
+            size = (size + self.page - 1) & ~(self.page - 1)
+            pages = range(addr, addr + size, self.page)
+            if addr % self.page or not size or any(p not in self.pages for p in pages):
                 return KERN_INVALID_ADDRESS, b""
-            self.uc.mem_unmap(addr, self.regions.pop(addr))
+            self.uc.mem_unmap(addr, size)
+            self.pages.difference_update(pages)
             return KERN_SUCCESS, b""
         if mid == 2024:  # vm_protect
             return KERN_SUCCESS, b""
@@ -264,12 +333,45 @@ class Mach:
         if mid == 2011:  # task_threads
             return KERN_SUCCESS, self.long_type(MSG_TYPE_PORT, 32, 1, 0) + struct.pack(
                 e + "I", self.ool(struct.pack(e + "I", THREAD)))
-        if mid == 2065:  # thread_get_state: 4 words that thread_set_state stored
+        if mid == 2065 and not self.m.m68k and v[0][0] == -1:
+            # thread_get_state(i386_THREAD_STATE) of this thread
+            r = [self.uc.reg_read(x) for x in self.I386_REGS]
+            state = r[:8] + [0x17, r[8], r[9], 0xF, 0x17, 0x17, 0x17, 0x17]
+            return KERN_SUCCESS, self.long_type(MSG_TYPE_INTEGER_32, 32, 16, 1) + \
+                struct.pack(e + "16I", *state)
+        if mid == 2065:  # thread_get_state: the words that thread_set_state stored
             state = getattr(self, "state", [0, 0, 0, 0])
             return KERN_SUCCESS, self.long_type(MSG_TYPE_INTEGER_32, 32, len(state), 1) + \
                 struct.pack(e + f"{len(state)}i", *state)
         if mid == 2066:  # thread_set_state
-            self.state = v[1]
+            if target == self.current:
+                self.state = v[1]
+            elif target in self.threads:
+                self.threads[target]["regs"] = (v[0][0], v[1])
+            else:
+                return 16, b""  # KERN_INVALID_TASK
+            return KERN_SUCCESS, b""
+        if mid == 2061:  # thread_create
+            self.next_port += 1
+            self.threads[self.next_port] = {"run": False, "ctx": None, "regs": None}
+            self.reply_complex = 1
+            return KERN_SUCCESS, self.item_int(self.next_port, MSG_TYPE_PORT)
+        if mid == 2063:  # thread_resume
+            if target not in self.threads:
+                return 16, b""
+            self.threads[target]["run"] = True
+            return KERN_SUCCESS, b""
+        if mid == 2016:  # thread_terminate
+            if target not in self.threads:
+                return 16, b""
+            if target == self.current:
+                self.threads[target]["run"] = False
+                self.threads[target]["dead"] = True
+                self.switch = True
+            else:
+                del self.threads[target]
+            return KERN_SUCCESS, b""
+        if mid == 2619:  # thread_priority
             return KERN_SUCCESS, b""
         if mid == 2074:  # port_type
             t = self.ports.get(v[0][0])

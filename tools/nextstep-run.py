@@ -200,8 +200,18 @@ class Machine:
             if result is not None:
                 uc.reg_write(X.UC_X86_REG_EAX, result & 0xFFFFFFFF)
                 uc.reg_write(X.UC_X86_REG_EIP, addr + 7)
+                self.switch_thread()
             return
         self.on_interrupt(uc, 13, None)
+
+    def switch_thread(self):
+        """Run another emulated thread if the last Mach trap asked for it."""
+        try:
+            self.mach.maybe_switch()
+        except nextstep_mach.MachError as e:
+            print(f"nextstep-run: {e}", file=sys.stderr)
+            self.status = 134
+            self.uc.emu_stop()
 
     def mach_trap(self, num, args):
         """Do Mach trap num; return its result, or None if the program
@@ -232,6 +242,7 @@ class Machine:
                 if bytes(uc.mem_read(pc, 2)) == b"\x4e\x43":
                     uc.reg_write(M.UC_M68K_REG_PC, pc + 2)
                 uc.reg_write(M.UC_M68K_REG_D0, result & 0xFFFFFFFF)
+                self.switch_thread()
             return
         if self.m68k:
             if intno != 36:  # trap #4

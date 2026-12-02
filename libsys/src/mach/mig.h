@@ -28,6 +28,7 @@ struct nx_mig {
     int pos;     /* The next free byte (request) or the next result (reply). */
     int complex; /* 1 if the request has a port or out-of-line data. */
     int size;    /* The size of the reply. */
+    port_t reply; /* The reply port, or PORT_NULL for mig_get_reply_port. */
 };
 
 /* Start a request with message id for the port target. */
