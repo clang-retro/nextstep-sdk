@@ -14,7 +14,9 @@ The exit status is the program's.
 """
 
 import errno
+import fcntl
 import os
+import select
 import struct
 import sys
 import time
@@ -431,6 +433,45 @@ class Machine:
             raise OSError(errno.EINVAL, "ioctl")
         return 0
 
+    def select(self, a):
+        """Do select for the a[0] descriptors in the sets at a[1], a[2] and
+        a[3], with the timeout at a[4] (no timeout if 0). Each set is an
+        array of 32-bit words, with descriptor n in bit n % 32 of word
+        n / 32. Write the ready sets back and return the number of ready
+        descriptors."""
+        uc = self.uc
+        nwords = (a[0] + 31) // 32
+        sets = []
+        for addr in a[1:4]:
+            fds = []
+            if addr and nwords:
+                words = struct.unpack(self.end + "%dI" % nwords, uc.mem_read(addr, 4 * nwords))
+                fds = [n for n in range(a[0]) if words[n // 32] >> (n % 32) & 1]
+            sets.append(fds)
+        timeout = None
+        if a[4]:
+            sec, usec = struct.unpack(self.end + "ii", uc.mem_read(a[4], 8))
+            timeout = sec + usec / 1e6
+        if not any(sets):
+            if timeout is None:
+                print("nextstep-run: select would wait forever", file=sys.stderr)
+                raise Exit(134)
+            time.sleep(timeout)
+            return 0
+        host = [{self.fd(n): n for n in fds} for fds in sets]
+        ready = select.select(list(host[0]), list(host[1]), list(host[2]), timeout)
+        count = 0
+        for addr, hmap, got in zip(a[1:4], host, ready):
+            if not addr or not nwords:
+                continue
+            words = [0] * nwords
+            for h in got:
+                n = hmap[h]
+                words[n // 32] |= 1 << (n % 32)
+                count += 1
+            uc.mem_write(addr, struct.pack(self.end + "%dI" % nwords, *words))
+        return count
+
     def new_fd(self, h):
         """Give the lowest free program descriptor to host descriptor h."""
         n = 0
@@ -639,12 +680,23 @@ class Machine:
             return 0
         if num == 89:  # getdtablesize
             return 256
-        if num == 93:  # select: only a timeout, with no descriptors
-            if a[0] == 0 and a[4]:
-                sec, usec = struct.unpack(self.end + "ii", uc.mem_read(a[4], 8))
-                time.sleep(sec + usec / 1e6)
+        if num == 92:  # fcntl: only the descriptor and status flags
+            h = self.fd(a[0])
+            if a[1] in (1, 2):  # F_GETFD, F_SETFD
                 return 0
-            raise OSError(errno.ENOSYS, "select")
+            if a[1] == 3:  # F_GETFL
+                f = fcntl.fcntl(h, fcntl.F_GETFL)
+                out = f & 3
+                if f & os.O_NONBLOCK:
+                    out |= 0x4
+                if f & os.O_APPEND:
+                    out |= 0x8
+                return out
+            if a[1] == 4:  # F_SETFL
+                return 0
+            raise OSError(errno.EINVAL, "fcntl")
+        if num == 93:  # select
+            return self.select(a)
         if num == 156:  # getdirentries
             return self.getdirentries(a)
         print(f"nextstep-run: system call {num} is not known", file=sys.stderr)

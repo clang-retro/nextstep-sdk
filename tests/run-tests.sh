@@ -12,7 +12,9 @@
 # SYSROOT_DIR is the directory that holds m68k-next-nextstep and
 # i386-next-nextstep (made by build-sysroot.sh). ARCHS (default
 # "m68k i386") selects the architectures. OUT (default ./tests-out) gets
-# the programs and their output.
+# the programs and their output. When CONSOLEUI_SRC is the consoleui
+# checkout that build-sysroot.sh used, the script also runs its curses
+# and CXL tests.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 CC=${CC:-clang}
@@ -36,7 +38,7 @@ check() {
   shift 4
   set +e
   (cd "$out" && ABITEST=yes "$PYTHON" "$here/tools/nextstep-run.py" "$prog" "$@") \
-    >"$out/$name.log" 2>&1
+    <"/dev/null" >"$out/$name.log" 2>&1
   got=$?
   set -e
   if [ $got -ne "$status" ]; then
@@ -101,6 +103,19 @@ for arch in $ARCHS; do
     check "objctest-$arch" 0 "objctest: " "./objctest-$arch"
   else
     bad "build objctest-$arch"
+  fi
+  if [ -n "$CONSOLEUI_SRC" ]; then
+    # The consoleui terminal tests, with the libraries in the sysroot.
+    for t in curses:ALL cxl:CXL; do
+      n=${t%%:*}
+      if $CC $flags -Wno-error -O2 -I"$CONSOLEUI_SRC/term" "$CONSOLEUI_SRC/tests/$n.c" -l"$n" \
+        -o "$out/$n-$arch"; then
+        ok "build $n-$arch"
+        check "$n-$arch" 0 "${t#*:} PASSED" "./$n-$arch"
+      else
+        bad "build $n-$arch"
+      fi
+    done
   fi
   for c in $cpus; do
     case $arch in m68k) cf=-mcpu=$c ;; *) cf=-march=$c ;; esac

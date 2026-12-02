@@ -5,7 +5,8 @@
  * results, descriptors, pipes, directories, the current directory,
  * internet addresses, the network data base, sigsetjmp, the kernel
  * signals, the terminal calls, the random number state, crypt and DES,
- * the resolver and NeXT's C library additions. Prints one line per failure and a summary.
+ * the resolver, the clocks, poll and NeXT's C library additions. Prints one line per failure and a
+ * summary.
  */
 #include <arpa/inet.h>
 #include <arpa/nameser.h>
@@ -14,15 +15,18 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <poll.h>
 #include <resolv.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 char *strcpyn(char *, const char *, int);
@@ -31,6 +35,8 @@ void remque(void *);
 char *re_comp(const char *);
 int re_exec(const char *);
 char *crypt(const char *, const char *);
+int tputs(const char *, int, int (*)(int));
+extern char *Def_term;
 extern const char *sys_errlist[];
 extern int sys_nerr;
 
@@ -282,6 +288,51 @@ check_resolver(void)
 }
 
 /* Run the checks and print the summary. Return the number of failures. */
+/* The output of tputs_out. */
+static char tputs_buf[16];
+static int tputs_len;
+
+/* Keep the character c of a tputs call in tputs_buf. Return c. */
+static int
+tputs_out(int c)
+{
+    if (tputs_len < (int)sizeof tputs_buf - 1)
+        tputs_buf[tputs_len++] = (char)c;
+    return c;
+}
+
+/* Check the clocks, nanosleep, poll, the NeXT ioctl numbers and the
+ * termcap names. */
+static void
+check_time_poll(void)
+{
+    struct timespec a, b, req = {0, 20000000};
+    struct pollfd p[2];
+    int fds[2];
+    CHECK(clock_gettime(CLOCK_REALTIME, &a) == 0 && a.tv_sec > 0);
+    CHECK(clock_getres(CLOCK_REALTIME, &b) == 0 && b.tv_sec == 0 && b.tv_nsec > 0);
+    CHECK(clock_gettime(4 /* CLOCK_MONOTONIC */, &a) == 0);
+    CHECK(nanosleep(&req, NULL) == 0);
+    CHECK(clock_gettime(4 /* CLOCK_MONOTONIC */, &b) == 0);
+    CHECK(b.tv_sec > a.tv_sec || (b.tv_sec == a.tv_sec && b.tv_nsec > a.tv_nsec));
+    CHECK(clock_gettime(99, &a) == -1 && errno == EINVAL);
+    CHECK(pipe(fds) == 0);
+    p[0].fd = fds[0];
+    p[0].events = POLLIN;
+    p[1].fd = fds[1];
+    p[1].events = POLLOUT;
+    CHECK(poll(p, 2, 0) == 1 && p[0].revents == 0 && (p[1].revents & POLLOUT));
+    CHECK(write(fds[1], "x", 1) == 1);
+    CHECK(poll(p, 1, 100) == 1 && (p[0].revents & POLLIN));
+    close(fds[0]);
+    close(fds[1]);
+    p[0].fd = fds[0];
+    CHECK(poll(p, 1, 0) == 1 && (p[0].revents & POLLNVAL));
+    CHECK(TIOCGWINSZ == 0x40087468 && TIOCSWINSZ == 0x80087467 && FIONREAD == 0x4004667f);
+    CHECK(tputs("20*\033[H", 1, tputs_out) == 0 && !strcmp(tputs_buf, "\033[H"));
+    CHECK(Def_term && !strcmp(Def_term, "unknown"));
+}
+
 int
 main(void)
 {
@@ -386,6 +437,7 @@ main(void)
     check_terminal();
     check_random_crypt();
     check_resolver();
+    check_time_poll();
 
     printf("systest: %d checks, %d failures\n", checks, failures);
     return failures;

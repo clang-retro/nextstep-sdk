@@ -2,7 +2,7 @@
 
 [![built with clang-retro](https://clang-retro.github.io/assets/brand/badges/built-with.svg)](https://clang-retro.github.io/)
 
-Completeness: [30%](docs/completeness.md) of the NEXTSTEP 3.3 developer API.
+Completeness: [32%](docs/completeness.md) of the NEXTSTEP 3.3 developer API.
 
 Sysroots, examples and tests for NeXTSTEP and OPENSTEP on the 68k and the
 i386. You compile with clang from

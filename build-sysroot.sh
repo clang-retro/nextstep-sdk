@@ -14,6 +14,9 @@
 #   LLVM_SRC      clang-retro/llvm checkout (compiler-rt)
 #   PICOLIBC_SRC  clang-retro/picolibc checkout
 #   WORK          build directory (default: ./build)
+#   CONSOLEUI_SRC clang-retro/consoleui checkout (optional). When it is
+#                 set, the sysroots also get its terminal libraries:
+#                 PDCurses (libcurses.a, curses.h), cwin and CXL.
 #
 # OUT gets one sysroot for each processor, as clang's NeXTSTEP driver
 # expects (put them next to clang's bin directory, or pass --sysroot):
@@ -127,5 +130,17 @@ for arch in "$@"; do
     done
   fi
   cp "$lib" "$root/usr/lib/libclang_rt.builtins.a"
+
+  # consoleui's libraries for POSIX terminals: PDCurses (with the BSD
+  # curses names), cwin and CXL. They are in the public domain or under
+  # the license of consoleui.
+  if [ -n "$CONSOLEUI_SRC" ]; then
+    CC="$BIN/clang --target=$triple $flags --sysroot=$root" AR="$BIN/llvm-ar" \
+      CFLAGS=-O2 NO_CXX=1 WORK="$w/consoleui" \
+      sh "$CONSOLEUI_SRC/scripts/build-posix.sh" "$root/usr" >"$w/consoleui.log" 2>&1 ||
+      { tail -20 "$w/consoleui.log"; exit 1; }
+    mkdir -p "$root/usr/share/consoleui"
+    cp "$CONSOLEUI_SRC/LICENSE" "$root/usr/share/consoleui/LICENSE"
+  fi
   echo "sysroot written to $root"
 done

@@ -5,8 +5,9 @@
 #
 # clang comes from clang-retro/llvm's llvm-prebuilt release, which holds the
 # LLVM tools built from recent commits of its main branch; the newest Linux
-# one is used, with compiler-rt from the same commit and picolibc from
-# clang-retro/picolibc's main branch.
+# one is used, with compiler-rt from the same commit, and picolibc and
+# consoleui (PDCurses and CXL) from the main branches of their
+# repositories.
 name: Check
 
 on:
@@ -75,13 +76,20 @@ jobs:
           repository: clang-retro/picolibc
           path: picolibc
           persist-credentials: false
+      - name: Get consoleui
+        uses: actions/checkout@v4
+        with:
+          repository: clang-retro/consoleui
+          path: consoleui
+          persist-credentials: false
       - name: Build the sysroots
         run: |
-          LLVM_SRC=$PWD/llvm PICOLIBC_SRC=$PWD/picolibc WORK=$RUNNER_TEMP/build \
-            ./build-sysroot.sh sysroot
+          LLVM_SRC=$PWD/llvm PICOLIBC_SRC=$PWD/picolibc CONSOLEUI_SRC=$PWD/consoleui \
+            WORK=$RUNNER_TEMP/build ./build-sysroot.sh sysroot
       - name: Tests
         run: |
-          CC=$BIN/clang SYSROOT_DIR=$PWD/sysroot tests/run-tests.sh tests-out
+          CC=$BIN/clang SYSROOT_DIR=$PWD/sysroot CONSOLEUI_SRC=$PWD/consoleui \
+            tests/run-tests.sh tests-out
       - uses: actions/upload-artifact@v4
         with:
           name: nextstep-sysroots
