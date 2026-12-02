@@ -6,9 +6,11 @@
 #include "../libsys.h"
 #include <fcntl.h>
 #include <stdarg.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <sys/types.h>
+#include <termios.h>
 #include <unistd.h>
 
 /* NeXTSTEP file status flags (the 4.3BSD values). */
@@ -269,6 +271,11 @@ fcntl(int fd, int cmd, ...)
 int
 ioctl(int fd, unsigned long op, void *param)
 {
+    /* picolibc's struct winsize is smaller than the kernel's. */
+    if (op == TIOCGWINSZ)
+        return tcgetwinsize(fd, param);
+    if (op == TIOCSWINSZ)
+        return tcsetwinsize(fd, param);
     return (int)NX3(NX_SYS_ioctl, fd, op, param);
 }
 

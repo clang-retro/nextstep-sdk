@@ -51,6 +51,10 @@ Each sysroot has:
 - `usr/lib/libm.a`: picolibc's mathematics library.
 - `usr/lib/libclang_rt.builtins.a`: the compiler-rt builtins.
 
+If you also set `CONSOLEUI_SRC` to a clang-retro/consoleui checkout,
+each sysroot also gets the curses, cwin and CXL libraries. Refer to
+the curses section of [libsys.md](libsys.md).
+
 If `OUT` is the parent of the clang `bin` directory, clang finds the
 sysroots. If not, give `--sysroot=OUT/ARCH-next-nextstep`.
 
@@ -156,8 +160,12 @@ Do this step:
     CC=.../bin/clang SYSROOT_DIR=OUT tests/run-tests.sh [TESTOUT]
 
 The script compiles `examples/hello.c`, `examples/abitest.c` and
-`examples/systest.c`, `examples/kittest.c` and `examples/machtest.c` for each processor and runs them in `tools/nextstep-run.py`. This tool emulates the
-CPU with unicorn and does the system calls on the host.
+`examples/systest.c`, `examples/rpctest.c`, `examples/kittest.c`,
+`examples/machtest.c` and `examples/objctest.m` for each processor and
+runs them in `tools/nextstep-run.py`. If you set `CONSOLEUI_SRC`, it
+also compiles and runs the curses and CXL tests of consoleui. This
+tool emulates the CPU with unicorn and does the system calls on the
+host.
 `tools/nextstep_mach.py` does the Mach traps and some Mach kernel calls.
 It examines the format of each request message. Set
 `NEXTSTEP_RUN_TRACE=1` to show each system call.

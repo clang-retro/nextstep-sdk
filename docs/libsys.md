@@ -15,6 +15,8 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Processes, users and groups | `src/bsd/proc.c` | `fork`, `vfork`, `getppid`, `getuid`, `geteuid`, `getgid`, `getegid`, `setuid` and the other ID calls, `getgroups`, `setgroups`, `getpgrp`, `setpgrp`, `setpgid`, `setsid`, `killpg`, `execve`, `execle`, `getdtablesize`, `getpriority`, `setpriority`, `nice`, `acct`, `reboot`, `chroot`, `setprivexec`, `profil` |
 | Files and descriptors | `src/bsd/files.c` | `lockf`, `dup`, `dup2`, `pipe`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `chown`, `fchown`, `mknod`, `mkfifo`, `truncate`, `ftruncate`, `fsync`, `sync`, `flock`, `umask`, `fcntl`, `ioctl`, `readv`, `writev`, `getdirentries`, `mount`, `unmount` |
 | Time, timers and resources | `src/bsd/time.c` | `getitimer`, `setitimer`, `utimes`, `utime`, `settimeofday`, `adjtime`, `getrusage`, `getrlimit`, `setrlimit`, `wait4`, `wait3`, `waitpid`, `select`, `usleep`, `alarm`, `ualarm`, `times` |
+| Clocks and polling | `src/bsd/clock.c`, `src/bsd/poll.c` | `clock_gettime`, `clock_getres`, `clock_settime`, `nanosleep`, `poll` |
+| Terminal library names | `src/bsd/termcap.c` | `tputs`, `Def_term`, `My_term` |
 | Signal masks | `src/bsd/signal.c` | `sigblock`, `sigsetmask`, `sigpause`, `pause`, and the functions of the `sigemptyset` group |
 | Signals | `src/bsd/sigvec.c`, `src/bsd/sigtramp.S` | `sigvec`, `sigstack`, `sigreturn`, `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `signal`, `siginterrupt`, `raise` |
 | Terminal calls | `src/bsd/termios.c` | `tcgetattr`, `tcsetattr`, `cfgetispeed`, `cfgetospeed`, `cfsetispeed`, `cfsetospeed`, `cfsetspeed`, `cfmakeraw`, `tcdrain`, `tcflow`, `tcflush`, `tcsendbreak`, `tcgetpgrp`, `tcsetpgrp`, `tcgetwinsize`, `tcsetwinsize`, `gtty`, `stty` |
@@ -191,6 +193,49 @@ and characters that picolibc does not know (for example `VWERASE`). The
 kernel has only the speeds from 0 to 38400 baud. `cfsetispeed` and
 `cfsetospeed` return -1 for other speeds.
 
+## Clocks, poll and ioctl
+
+The kernel has only `gettimeofday` and `select`. Thus:
+
+- `clock_gettime` reads the time of day for all clocks. The resolution
+  is 1 microsecond. `CLOCK_MONOTONIC` (4) is the time of day, and it
+  can go back if the clock is set. picolibc's `time.h` declares
+  `CLOCK_MONOTONIC` only with `_GNU_SOURCE`, as NeXTSTEP has no
+  monotonic clock. `clock_settime` sets only `CLOCK_REALTIME`. Other
+  clock numbers give `EINVAL`.
+- `nanosleep` uses `select` with no descriptors. If a signal stops it,
+  it puts the remaining time in the second argument and returns -1 with
+  `EINTR`.
+- `poll` uses `select`. A descriptor that is not open gets `POLLNVAL`.
+  `POLLPRI` uses the exception set of `select`.
+
+`sys/ioctl.h` has the NeXT ioctl numbers: the 4.3BSD terminal calls
+(`TIOCGETP`, `TIOCSETP` and the others, with `struct sgttyb`,
+`struct tchars` and `struct ltchars`), the termios calls and the file
+calls (`FIONREAD`, `FIONBIO`, `FIOASYNC`). The kernel window size is
+`struct ttysize` (8 bytes). `ioctl` gives `TIOCGWINSZ` and `TIOCSWINSZ`
+to `tcgetwinsize` and `tcsetwinsize`, which change between the kernel
+structure and picolibc's `struct winsize`.
+
+## Curses
+
+The NeXTSTEP curses library is not in libsys. When `build-sysroot.sh`
+gets `CONSOLEUI_SRC` (a clang-retro/consoleui checkout), it builds the
+consoleui terminal libraries and puts them in the sysroot:
+
+| Library | Header | Contents |
+|---|---|---|
+| `libcurses.a` | `curses.h` | PDCurses with the VT terminal layer |
+| `libpanel.a` | `panel.h` | Empty (`libcurses.a` has the panel functions) |
+| `libcwin.a` | `cwin.h` | A character window system |
+| `libcxl.a` | `cxl*.h`, `tcxl*.h` | The CXL and TCXL functions |
+
+Link with `-lcurses`. PDCurses has the SVR4 curses functions, thus also
+the 4.3BSD functions (`initscr`, `newwin`, `box` and the others). It
+writes ANSI (VT100) sequences. libsys supplies `tputs`, `Def_term` and `My_term` for old
+programs. `tputs` writes the string and ignores the padding. The
+consoleui license is in `usr/share/consoleui/LICENSE`.
+
 ## How the typed streams work
 
 A typed stream writes values and objects to an NXStream in the
@@ -243,8 +288,8 @@ values for each call:
   them.
 - `cfmakeraw` and `cfsetspeed` are not in picolibc's `<termios.h>`.
   Declare them in your program.
-- The signals and the terminal calls were tested only in
-  `nextstep-run.py`. `lockf` was not tested.
+- The signals, the terminal calls, the clocks, `poll` and curses were
+  tested only in `nextstep-run.py`. `lockf` was not tested.
 - The network data base functions read only the files in `/etc`. They
   do not read NetInfo, and they do not ask a DNS server. Use
   `res_query` or `res_search` to ask a DNS server.

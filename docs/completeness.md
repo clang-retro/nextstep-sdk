@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 30%** (1047 of 3433 symbols). The value is the same for
+**Completeness: 32%** (1084 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -50,12 +50,13 @@ NeXT's function.
 
 Measured on 2 December 2026 with clang-retro/llvm `df155d2d5`,
 clang-retro/picolibc `ffe87aab2b` and this repository's
-`build-sysroot.sh` (with libsys).
+`build-sysroot.sh` (with libsys, and with clang-retro/consoleui for
+the curses library).
 
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 503 | 88% |
+| `bsd` | 572 | 529 | 92% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
@@ -64,7 +65,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
 | `foundation` | 84 | 0 | 0% |
-| `g++` | 68 | 2 | 3% |
+| `g++` | 68 | 12 | 18% |
 | `mach-o` | 61 | 28 | 46% |
 | `drivers` | 42 | 0 | 0% |
 | `db` | 39 | 0 | 0% |
@@ -82,11 +83,11 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `machkit` | 9 | 0 | 0% |
 | `nikit` | 7 | 0 | 0% |
 | `store` | 6 | 0 | 0% |
-| `apps` | 2 | 0 | 0% |
+| `apps` | 2 | 1 | 50% |
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **1047** | **30%** |
+| **Total** | **3433** | **1084** | **32%** |
 
 These are the gaps:
 
@@ -98,7 +99,9 @@ These are the gaps:
   calls (`tcgetattr` and the others), the resolver, `crypt` and DES,
   the remote shell functions (`rcmd` and the others), Sun RPC (the
   clients, the servers, the port mapper and the XDR functions of the
-  services) and the YP client. It does not supply curses, the
+  services) and the YP client. The sysroot also has curses
+  (PDCurses from clang-retro/consoleui) when `build-sysroot.sh` gets
+  `CONSOLEUI_SRC`. libsys does not supply the
   multiple-precision functions (`itom` and the others), the profiling
   functions (`monstartup` and the others), the export, alias, printer
   and disk data bases, `getcap`, `quota`, `vlimit` and `re_compile`. Refer to [libsys.md](libsys.md).
