@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 27%** (940 of 3433 symbols). The value is the same for
+**Completeness: 30%** (1047 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -55,7 +55,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 396 | 69% |
+| `bsd` | 572 | 503 | 88% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
@@ -86,7 +86,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **940** | **27%** |
+| **Total** | **3433** | **1047** | **30%** |
 
 These are the gaps:
 
@@ -96,10 +96,12 @@ These are the gaps:
   data base, the directory functions, the system files, the kernel
   signals (`sigvec`, `sigaction` and the others), the terminal
   calls (`tcgetattr` and the others), the resolver, `crypt` and DES,
-  the remote shell functions (`rcmd` and the others), and the RPC
-  clients, servers and port mapper calls. It does not supply curses,
-  the XDR functions of the RPC services (`rpcsvc`), YP, the
-  multiple-precision functions and the profiling functions. Refer to [libsys.md](libsys.md).
+  the remote shell functions (`rcmd` and the others), Sun RPC (the
+  clients, the servers, the port mapper and the XDR functions of the
+  services) and the YP client. It does not supply curses, the
+  multiple-precision functions (`itom` and the others), the profiling
+  functions (`monstartup` and the others), the export, alias, printer
+  and disk data bases, `getcap`, `quota`, `vlimit` and `re_compile`. Refer to [libsys.md](libsys.md).
 - `objc`: libsys supplies all the names except `table`, which is
   private: the zones, the exceptions, the hash tables, the unique
   strings, the Objective-C run time, the typed streams, the localized
