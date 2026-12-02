@@ -4,13 +4,17 @@
  * Checks libsys, the NeXTSTEP system layer of the SDK: BSD calls with two
  * results, descriptors, pipes, directories, the current directory,
  * internet addresses, the network data base, sigsetjmp, the kernel
- * signals, the terminal calls and NeXT's C library additions. Prints one line per failure and a summary.
+ * signals, the terminal calls, the random number state, crypt and DES,
+ * the resolver and NeXT's C library additions. Prints one line per failure and a summary.
  */
 #include <arpa/inet.h>
+#include <arpa/nameser.h>
+#include <des_crypt.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <resolv.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,17 +30,18 @@ void insque(void *, void *);
 void remque(void *);
 char *re_comp(const char *);
 int re_exec(const char *);
+char *crypt(const char *, const char *);
 extern const char *sys_errlist[];
 extern int sys_nerr;
 
 static int failures, checks;
-#define CHECK(c)                                                   \
-    do {                                                           \
-        ++checks;                                                  \
-        if (!(c)) {                                                \
-            ++failures;                                            \
-            printf("FAIL line %d: %s\n", __LINE__, #c);            \
-        }                                                          \
+#define CHECK(c)                                                                                   \
+    do {                                                                                           \
+        ++checks;                                                                                  \
+        if (!(c)) {                                                                                \
+            ++failures;                                                                            \
+            printf("FAIL line %d: %s\n", __LINE__, #c);                                            \
+        }                                                                                          \
     } while (0)
 
 struct q {
@@ -172,6 +177,110 @@ check_terminal(void)
     close(fd);
 }
 
+/* Check the state of random, crypt and the DES functions. */
+static void
+check_random_crypt(void)
+{
+    static char big[256], small[32];
+    char key[8] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef};
+    char ivec[8] = {0x12, 0x34, 0x56, 0x78, (char)0x90, (char)0xab, (char)0xcd, (char)0xef};
+    char buf[24], par[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+    static const unsigned char ecb[8] = {0x3f, 0xa4, 0x0e, 0x8a, 0x98, 0x4d, 0x48, 0x15};
+    static const unsigned char cbc[24] = {0xe5, 0xc7, 0xcd, 0xde, 0x87, 0x2b, 0xf2, 0x7c,
+                                          0x43, 0xe9, 0x34, 0x00, 0x8c, 0x38, 0x9c, 0x0f,
+                                          0x68, 0x37, 0x88, 0x49, 0x9a, 0x7c, 0x05, 0xf6};
+    long a, b, c;
+    char *old;
+    int i, odd = 1;
+
+    srandom(7);
+    a = random();
+    b = random();
+    srandom(7);
+    CHECK(random() == a && random() == b && a >= 0 && a != b);
+    old = initstate(3, big, sizeof big);
+    CHECK(old != NULL);
+    a = random();
+    CHECK(initstate(3, small, sizeof small) != NULL);
+    b = random();
+    CHECK(setstate(big) == small);
+    c = random();
+    CHECK(setstate(small) == big);
+    CHECK(random() != b || c != a);
+    CHECK(initstate(3, big, sizeof big) != NULL && random() == a);
+    CHECK(setstate(old) == big);
+    CHECK(initstate(1, small, 4) == NULL);
+
+    CHECK(!strcmp(crypt("foob", "ar"), "arlEKn0OzVJn."));
+    CHECK(!strcmp(crypt("test", "ab"), "abgOeLfPimXQo"));
+    CHECK(!strcmp(crypt("", ".."), "..X8NBuQ4l6uQ"));
+
+    memcpy(buf, "Now is t", 8);
+    CHECK(ecb_crypt(key, buf, 8, DES_ENCRYPT | DES_SW) == DESERR_NONE);
+    CHECK(!memcmp(buf, ecb, 8));
+    CHECK(ecb_crypt(key, buf, 8, DES_DECRYPT | DES_HW) == DESERR_NOHWDEVICE);
+    CHECK(!memcmp(buf, "Now is t", 8));
+    CHECK(ecb_crypt(key, buf, 7, DES_ENCRYPT) == DESERR_BADPARAM);
+    memcpy(buf, "Now is the time for all ", 24);
+    CHECK(cbc_crypt(key, buf, 24, DES_ENCRYPT | DES_SW, ivec) == DESERR_NONE);
+    CHECK(!memcmp(buf, cbc, 24) && !memcmp(ivec, cbc + 16, 8));
+    memcpy(ivec, "\x12\x34\x56\x78\x90\xab\xcd\xef", 8);
+    CHECK(cbc_crypt(key, buf, 24, DES_DECRYPT | DES_SW, ivec) == DESERR_NONE);
+    CHECK(!memcmp(buf, "Now is the time for all ", 24));
+    des_setparity(par);
+    for (i = 0; i < 8; i++) {
+        int bits = 0, v = (unsigned char)par[i];
+        while (v) {
+            bits += v & 1;
+            v >>= 1;
+        }
+        odd &= bits & 1;
+    }
+    CHECK(odd && (par[1] & 0xfe) == 0);
+}
+
+/* Check the resolver functions that do not use the network. */
+static void
+check_resolver(void)
+{
+    static const unsigned char query[] = "\0\1\1\0\0\1\0\0\0\0\0\0"
+                                         "\3www\7example\3com\0\0\1\0\1";
+    char msg[PACKETSZ];
+    char *dnptrs[8];
+    unsigned char name[MAXDNAME];
+    int n, m;
+
+    CHECK(res_init() == 0 && (_res.options & RES_INIT) && _res.nscount >= 1);
+    _res.id = 0;
+    n = res_mkquery(QUERY, "www.example.com", C_IN, T_A, NULL, 0, NULL, msg, sizeof msg);
+    CHECK(n == 33);
+    CHECK(n == 33 && !memcmp(msg, query, 33));
+    CHECK(((HEADER *)msg)->rd == 1 && ((HEADER *)msg)->qr == 0 && ntohs(((HEADER *)msg)->id) == 1);
+    CHECK(res_mkquery(QUERY, "www.example.com", C_IN, T_A, NULL, 0, NULL, msg, 20) == -1);
+
+    /* Compress two names that end in the same domain. */
+    dnptrs[0] = msg;
+    dnptrs[1] = NULL;
+    n = dn_comp("www.example.com", msg + 12, 100, dnptrs, dnptrs + 8);
+    CHECK(n == 17 && dnptrs[1] == msg + 12);
+    m = dn_comp("mail.Example.COM", msg + 12 + n, 100, dnptrs, dnptrs + 8);
+    CHECK(m == 7 && (unsigned char)msg[12 + n + 5] == 0xc0 && msg[12 + n + 6] == 16);
+    CHECK(dn_expand((unsigned char *)msg, (unsigned char *)msg + 12 + n + m,
+                    (unsigned char *)msg + 12 + n, name, sizeof name) == 7);
+    CHECK(!strcmp((char *)name, "mail.example.com"));
+    CHECK(dn_skipname((unsigned char *)msg + 12 + n, (unsigned char *)msg + 12 + n + m) == 7);
+    CHECK(dn_comp("a..b", msg, 100, NULL, NULL) == -1);
+    CHECK(dn_comp("www.example.com", msg, 10, NULL, NULL) == -1);
+    /* A pointer to itself is an error. */
+    msg[0] = (char)0xc0;
+    msg[1] = 0;
+    CHECK(dn_expand((unsigned char *)msg, (unsigned char *)msg + 2, (unsigned char *)msg, name,
+                    sizeof name) == -1);
+
+    CHECK(!strcmp(p_type(T_MX), "MX") && !strcmp(p_type(99), "99"));
+    CHECK(!strcmp(p_class(C_IN), "IN") && !strcmp(p_class(C_ANY), "ANY"));
+}
+
 /* Run the checks and print the summary. Return the number of failures. */
 int
 main(void)
@@ -185,7 +294,7 @@ main(void)
     int fds[2];
     CHECK(pipe(fds) == 0);
     CHECK(write(fds[1], "pipe", 4) == 4);
-    char buf[64] = { 0 };
+    char buf[64] = {0};
     CHECK(read(fds[0], buf, sizeof buf) == 4 && !memcmp(buf, "pipe", 4));
     int d = dup(fds[1]);
     CHECK(d > 2);
@@ -263,7 +372,7 @@ main(void)
     /* NeXT's C library additions. */
     strcpyn(buf, "abcdef", 3);
     CHECK(!memcmp(buf, "abc", 3));
-    struct q head = { 0 }, x = { 0 };
+    struct q head = {0}, x = {0};
     insque(&head, NULL);
     insque(&x, &head);
     CHECK(head.next == &x && x.prev == &head);
@@ -275,6 +384,8 @@ main(void)
 
     check_signals();
     check_terminal();
+    check_random_crypt();
+    check_resolver();
 
     printf("systest: %d checks, %d failures\n", checks, failures);
     return failures;

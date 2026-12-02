@@ -22,11 +22,14 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | System names | `src/bsd/sysinfo.c` | `gethostname`, `sethostname`, `getdomainname`, `setdomainname`, `gethostid`, `sethostid`, `uname`, `statfs`, `fstatfs` |
 | Internet addresses | `src/bsd/inet.c` | `htonl`, `htons`, `ntohl`, `ntohs`, `inet_aton`, `inet_addr`, `inet_network`, `inet_ntoa`, `inet_makeaddr`, `inet_lnaof`, `inet_netof` |
 | Network data base | `src/bsd/netdb.c` | the host, network, service, protocol and RPC look-up functions, and `h_errno` |
+| Remote shell | `src/bsd/rcmd.c` | `rcmd`, `rexec`, `rresvport`, `ruserok` |
+| Resolver | `src/bsd/resolv.c` | `res_init`, `res_mkquery`, `res_send`, `res_query`, `res_search`, `dn_comp`, `dn_expand`, `dn_skipname`, `p_cdname`, `p_rr`, `p_type`, `p_class`, `_res`, `_getshort`, `_getlong`, `putshort`, `putlong` |
+| Encryption | `src/bsd/crypt.c` | `crypt`, `setkey`, `encrypt`, `ecb_crypt`, `cbc_crypt`, `des_setparity` |
 | System log | `src/bsd/syslog.c` | `openlog`, `syslog`, `vsyslog`, `closelog`, `setlogmask` |
 | Directories | `src/bsd/dirent.c`, `src/bsd/getcwd.c` | `opendir`, `fdopendir`, `readdir`, `closedir`, `rewinddir`, `telldir`, `seekdir`, `dirfd`, `scandir`, `alphasort`, `getcwd`, `getwd` |
 | System files | `src/bsd/etcfiles.c` | `getusershell` (`/etc/shells`), `getttyent` (`/etc/ttys`), `getfsent` (`/etc/fstab`) and their related functions |
 | Other BSD functions | `src/bsd/misc.c` | `insque`, `remque`, `ttyname`, `ttyslot`, `sys_errlist`, `sys_nerr`, the `mntent` functions, `re_comp`, `re_exec`, the old `dbm` functions, `getpw`, `initgroups` |
-| C library additions | `src/ansi/` | `sigsetjmp`, `siglongjmp`, `strcpyn`, `strcmpn`, `strcatn`, `malloc_size`, `malloc_good_size`, `vfree`, `malloc_error`, `malloc_debug`, `mstats`, `bsd_sprintf`, `bsd_vsprintf`, `ctermid`, `_user_strerror` |
+| C library additions | `src/ansi/` | `random`, `srandom`, `initstate`, `setstate`, `sigsetjmp`, `siglongjmp`, `strcpyn`, `strcmpn`, `strcatn`, `malloc_size`, `malloc_good_size`, `vfree`, `malloc_error`, `malloc_debug`, `mstats`, `bsd_sprintf`, `bsd_vsprintf`, `ctermid`, `_user_strerror` |
 | Zones | `src/objc/zone.c` | `NXDefaultMallocZone`, `NXCreateZone`, `NXCreateChildZone`, `NXMergeZone`, `NXZoneCalloc`, `NXZoneFromPtr`, `NXZonePtrInfo`, `NXMallocCheck`, `NXNameZone` |
 | Exceptions | `src/objc/error.c` | `NX_DURING`, `NX_HANDLER`, `NX_RAISE` and the other macros of `objc/error.h`, `NXSetExceptionRaiser`, `NXGetExceptionRaiser`, `NXDefaultExceptionRaiser`, `NXAllocErrorData`, `NXResetErrorData` |
 | Hash tables | `src/objc/hashtable.c` | `NXCreateHashTable` and the other `NXHash` functions, the prototypes, `NXUniqueString` and its related functions, `NXCopyStringBuffer` |
@@ -57,7 +60,8 @@ the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers,
 the kernel interface, and the Objective-C headers `objc/objc-runtime.h`,
 `objc/objc-class.h`, `objc/Object.h`, `objc/Protocol.h`, `objc/List.h`,
 `objc/Storage.h`, `objc/HashTable.h`, `objc/NXStringTable.h`,
-`objc/StreamTable.h`, `objc/NXBundle.h` and `objc/typedstream.h`.
+`objc/StreamTable.h`, `objc/NXBundle.h` and `objc/typedstream.h`,
+`resolv.h`, `arpa/nameser.h` and `des_crypt.h`.
 
 ## How the system calls work
 
@@ -228,7 +232,21 @@ values for each call:
 - The signals and the terminal calls were tested only in
   `nextstep-run.py`. `lockf` was not tested.
 - The network data base functions read only the files in `/etc`. They
-  do not read NetInfo, and they do not ask a DNS server.
+  do not read NetInfo, and they do not ask a DNS server. Use
+  `res_query` or `res_search` to ask a DNS server.
+- The resolver reads `domain` and `nameserver` from `/etc/resolv.conf`.
+  It does not read `search`. `res_mkquery` makes only `QUERY` and
+  `IQUERY` messages. It ignores `newrr`.
+- `nextstep-run.py` has no socket calls. Thus `rcmd`, `rexec`,
+  `rresvport`, `ruserok` and `res_send` were not tested. `dn_comp`,
+  `dn_expand` and `res_mkquery` were tested.
+- `crypt`, `ecb_crypt` and `cbc_crypt` use DES in software. They are
+  slow. `ecb_crypt` and `cbc_crypt` return `DESERR_NOHWDEVICE` if you
+  ask for `DES_HW`, because there is no DES hardware. The SDK does not
+  declare `crypt`, `setkey` and `encrypt` in a header that NeXT uses
+  (`libc.h`). Declare them in your program.
+- `random` uses the additive feedback generator of 4.3BSD. The
+  sequence for a seed is possibly not the same as on NeXTSTEP.
 - `getcwd` has no system call. It goes up the tree with `..` and finds
   the name of each directory in its parent. It needs permission to read
   each directory on the path.
@@ -273,8 +291,9 @@ values for each call:
 
 `examples/systest.c` examines the calls with two results, descriptors,
 pipes, directories, `getcwd`, internet addresses, the host data base,
-`sigsetjmp`, the signals, the terminal calls and the C library
-additions. `examples/kittest.c` examines
+`sigsetjmp`, the signals, the terminal calls, the state of `random`,
+`crypt` and DES (with the test values of FIPS 81), the resolver
+messages and the C library additions. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
