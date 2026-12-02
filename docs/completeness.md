@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 14%** (486 of 3433 symbols). The value is the same for
+**Completeness: 18%** (604 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -55,23 +55,23 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 292 | 51% |
+| `bsd` | 572 | 298 | 52% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
 | `mach` | 159 | 0 | 0% |
-| `objc` | 119 | 0 | 0% |
+| `objc` | 119 | 44 | 37% |
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
 | `foundation` | 84 | 0 | 0% |
 | `g++` | 68 | 2 | 3% |
-| `mach-o` | 61 | 0 | 0% |
+| `mach-o` | 61 | 28 | 46% |
 | `drivers` | 42 | 0 | 0% |
 | `db` | 39 | 0 | 0% |
 | `kernserv` | 35 | 2 | 6% |
 | `indexing` | 28 | 0 | 0% |
-| `streams` | 25 | 0 | 0% |
-| `btree` | 24 | 0 | 0% |
+| `streams` | 25 | 24 | 96% |
+| `btree` | 24 | 16 | 67% |
 | `driverkit` | 22 | 0 | 0% |
 | `mididriver` | 22 | 0 | 0% |
 | `3Dkit` | 18 | 0 | 0% |
@@ -86,7 +86,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **486** | **14%** |
+| **Total** | **3433** | **604** | **18%** |
 
 These are the gaps:
 
@@ -98,8 +98,20 @@ These are the gaps:
   terminal calls (`tcgetattr` and the others), curses, the resolver,
   RPC, YP, the multiple-precision functions, `crypt` and the
   profiling functions. Refer to [libsys.md](libsys.md).
+- `objc`: libsys supplies the zones, the exceptions, the hash tables
+  and the unique strings. It does not supply the Objective-C run time
+  (`objc_msgSend`, the classes and the other `objc_` functions).
+- `mach-o`: libsys supplies the byte swap functions, the architecture
+  table, `getsect*`, `getsegbyname` and `nlist`. It does not supply the
+  run-time loader (`rld_*`).
+- `streams`: libsys supplies all the stream functions except
+  `NXOpenPort`, which needs Mach messages.
+- `btree`: libsys supplies the comparators except
+  `IXFormatComparator`, `IXCompareStringAndUnsigneds` and
+  `IXCompareUnsignedAndStrings`. It does not supply the btree
+  classes.
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
-  libraries (AppKit, Display PostScript, Objective-C, Foundation and the
+  libraries (AppKit, Display PostScript, Foundation and the other
   kits), or the Mach calls. The SDK does not supply them. Refer to the
   known limits in [nextstep.md](nextstep.md).
 

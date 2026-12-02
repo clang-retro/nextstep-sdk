@@ -134,7 +134,7 @@ Do this step:
     CC=.../bin/clang SYSROOT_DIR=OUT tests/run-tests.sh [TESTOUT]
 
 The script compiles `examples/hello.c`, `examples/abitest.c` and
-`examples/systest.c` for each processor and runs them in `tools/nextstep-run.py`. This tool emulates the
+`examples/systest.c` and `examples/kittest.c` for each processor and runs them in `tools/nextstep-run.py`. This tool emulates the
 CPU with unicorn and does the system calls on the host. Set
 `NEXTSTEP_RUN_TRACE=1` to show each system call.
 

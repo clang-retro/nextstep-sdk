@@ -25,11 +25,21 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | System files | `src/bsd/etcfiles.c` | `getusershell` (`/etc/shells`), `getttyent` (`/etc/ttys`), `getfsent` (`/etc/fstab`) and their related functions |
 | Other BSD functions | `src/bsd/misc.c` | `insque`, `remque`, `ttyname`, `ttyslot`, `sys_errlist`, `sys_nerr`, the `mntent` functions, `re_comp`, `re_exec`, the old `dbm` functions, `getpw`, `initgroups` |
 | C library additions | `src/ansi/` | `sigsetjmp`, `siglongjmp`, `strcpyn`, `strcmpn`, `strcatn`, `malloc_size`, `malloc_good_size`, `vfree`, `malloc_error`, `malloc_debug`, `mstats`, `bsd_sprintf`, `bsd_vsprintf`, `ctermid`, `_user_strerror` |
+| Zones | `src/objc/zone.c` | `NXDefaultMallocZone`, `NXCreateZone`, `NXCreateChildZone`, `NXMergeZone`, `NXZoneCalloc`, `NXZoneFromPtr`, `NXZonePtrInfo`, `NXMallocCheck`, `NXNameZone` |
+| Exceptions | `src/objc/error.c` | `NX_DURING`, `NX_HANDLER`, `NX_RAISE` and the other macros of `objc/error.h`, `NXSetExceptionRaiser`, `NXGetExceptionRaiser`, `NXDefaultExceptionRaiser`, `NXAllocErrorData`, `NXResetErrorData` |
+| Hash tables | `src/objc/hashtable.c` | `NXCreateHashTable` and the other `NXHash` functions, the prototypes, `NXUniqueString` and its related functions, `NXCopyStringBuffer` |
+| Streams | `src/streams/` | `NXOpenFile`, `NXOpenMemory`, `NXMapFile`, `NXSaveToFile`, `NXGetMemoryBuffer`, `NXCloseMemory`, `NXGetStreamOnSection`, `NXFlush`, `NXSeek`, `NXTell`, `NXUngetc`, `NXClose`, `NXPrintf`, `NXVPrintf`, `NXScanf`, `NXVScanf`, `NXRegisterPrintfProc` |
+| Mach-O | `src/macho/` | the `swap_` functions, `NXGetAllArchInfos`, `NXGetLocalArchInfo`, `NXGetArchInfoFromName`, `NXGetArchInfoFromCpuType`, `NXFindBestFatArch`, `NXCombineCpuSubtypes`, `getsectbyname`, `getsectdata`, `getsegbyname`, `getmachheaders`, `nlist` |
+| Btree comparators | `src/btree/compare.c` | `IXCompareStrings`, `IXCompareMonocaseStrings`, `IXCompareBytes` and the comparators for numbers |
 
 The headers in `libsys/include` go into the sysroot after the picolibc
 headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
 `netinet/in.h`, `arpa/inet.h`, `netdb.h`, `syslog.h`, `sys/vfs.h`,
-`sys/utsname.h`, `fstab.h`, `ttyent.h` and `mntent.h`.
+`sys/utsname.h`, `fstab.h`, `ttyent.h`, `mntent.h`, `objc/objc.h`,
+`objc/zone.h`, `objc/error.h`, `objc/hashtable.h`, `streams/streams.h`,
+`streams/streamsimpl.h`, `architecture/byte_order.h`, `mach/machine.h`,
+the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers
+and `btree/protocols.h`.
 
 ## How the system calls work
 
@@ -69,6 +79,15 @@ values for each call:
 - `getcwd` has no system call. It goes up the tree with `..` and finds
   the name of each directory in its parent. It needs permission to read
   each directory on the path.
+- The zones use `malloc`. A zone other than the default zone keeps a
+  table of its blocks, so that `NXZoneFromPtr` and `NXDestroyZone`
+  work.
+- An exception handler uses `setjmp`. A local variable that the
+  `NX_DURING` block changes must be `volatile` if the `NX_HANDLER`
+  block reads it.
+- `NXMapFile` reads the file into memory. It does not map the file
+  with `map_fd`.
+- `NXOpenPort` is not available, because it needs Mach messages.
 - `malloc_error` and `malloc_debug` keep their values, but picolibc's
   `malloc` does not use them.
 
@@ -76,5 +95,7 @@ values for each call:
 
 `examples/systest.c` examines the calls with two results, descriptors,
 pipes, directories, `getcwd`, internet addresses, the host data base,
-`sigsetjmp` and the C library additions. `tests/run-tests.sh` runs it in
-`nextstep-run.py` for the 68k and the i386.
+`sigsetjmp` and the C library additions. `examples/kittest.c` examines
+the exceptions, the zones, the hash tables, the streams, the Mach-O
+functions and the btree comparators. `tests/run-tests.sh` runs the two
+programs in `nextstep-run.py` for the 68k and the i386.
