@@ -3,7 +3,7 @@
 # Copyright (c) 2026 clang-retro contributors
 #
 # Build the examples for NeXTSTEP on m68k and i386 (hello, abitest,
-# systest, kittest, machtest and objctest) and run them in
+# systest, rpctest, kittest, machtest and objctest) and run them in
 # nextstep-run.py (a unicorn emulator for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
@@ -76,6 +76,12 @@ for arch in $ARCHS; do
     check "systest-$arch" 0 "systest: " "./systest-$arch"
   else
     bad "build systest-$arch"
+  fi
+  if $CC $flags -O2 "$here/examples/rpctest.c" -o "$out/rpctest-$arch"; then
+    ok "build rpctest-$arch"
+    check "rpctest-$arch" 0 "rpctest: " "./rpctest-$arch"
+  else
+    bad "build rpctest-$arch"
   fi
   if $CC $flags -O2 "$here/examples/kittest.c" -o "$out/kittest-$arch"; then
     ok "build kittest-$arch"
