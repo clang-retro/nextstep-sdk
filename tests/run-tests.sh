@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Copyright (c) 2026 clang-retro contributors
 #
-# Build the examples for NeXTSTEP on m68k and i386 and run them in
+# Build the examples for NeXTSTEP on m68k and i386 (hello, abitest and
+# systest) and run them in
 # nextstep-run.py (a unicorn emulator for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
@@ -70,6 +71,12 @@ for arch in $ARCHS; do
       bad "build abitest-$n"
     fi
   done
+  if $CC $flags -O2 "$here/examples/systest.c" -o "$out/systest-$arch"; then
+    ok "build systest-$arch"
+    check "systest-$arch" 0 "systest: " "./systest-$arch"
+  else
+    bad "build systest-$arch"
+  fi
   for c in $cpus; do
     case $arch in m68k) cf=-mcpu=$c ;; *) cf=-march=$c ;; esac
     if $CC $flags $cf -O2 "$here/examples/abitest.c" -o "$out/abitest-$arch-$c"; then

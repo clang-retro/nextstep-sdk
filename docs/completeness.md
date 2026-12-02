@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 8%** (276 of 3433 symbols). The value is the same for
+**Completeness: 14%** (486 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -34,7 +34,8 @@ the first directory in alphabetical order.
 
 A symbol is supplied when an archive or an object in the sysroot's
 `usr/lib` defines it as an external symbol. These are `crt0.o`,
-`libc.a`, `libm.a` and `libclang_rt.builtins.a`.
+`libc.a` (picolibc and libsys), `libm.a` and
+`libclang_rt.builtins.a`.
 
 The completeness is the number of supplied symbols divided by the number
 of reference symbols, rounded to the nearest whole percent. Each symbol
@@ -47,16 +48,17 @@ NeXT's function.
 
 ## Result
 
-Measured on 1 December 2026 with clang-retro/llvm `2246ac1e1`,
-clang-retro/picolibc `a2443ec` and this repository's `build-sysroot.sh`.
+Measured on 2 December 2026 with clang-retro/llvm `df155d2d5`,
+clang-retro/picolibc `ffe87aab2b` and this repository's
+`build-sysroot.sh` (with libsys).
 
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 96 | 17% |
+| `bsd` | 572 | 292 | 51% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
-| `ansi` | 192 | 176 | 92% |
+| `ansi` | 192 | 190 | 99% |
 | `mach` | 159 | 0 | 0% |
 | `objc` | 119 | 0 | 0% |
 | `netinfo` | 116 | 0 | 0% |
@@ -84,17 +86,18 @@ clang-retro/picolibc `a2443ec` and this repository's `build-sysroot.sh`.
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **276** | **8%** |
+| **Total** | **3433** | **486** | **14%** |
 
-The C library is almost complete. These are the gaps:
+These are the gaps:
 
-- `ansi`: the symbols that are not supplied are NeXT extensions, for
-  example `malloc_size`, `malloc_good_size`, `mstats`, `vfree`,
-  `alloca` and `strcpyn`. There are also `sigsetjmp`, `siglongjmp` and
-  `ctermid`.
-- `bsd`: the SDK supplies the basic file, process, user, group and XDR
-  functions. It does not supply sockets, the resolver, RPC clients and
-  servers, or the BSD system calls that the C library does not use.
+- `ansi`: `alloca` is a compiler builtin, not a function. `va_end` is a
+  macro.
+- `bsd`: libsys supplies the BSD system calls, sockets, the network
+  data base, the directory functions and the system files. It does not
+  supply the signal handler calls (`sigvec`, `sigaction`), the
+  terminal calls (`tcgetattr` and the others), curses, the resolver,
+  RPC, YP, the multiple-precision functions, `crypt` and the
+  profiling functions. Refer to [libsys.md](libsys.md).
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
   libraries (AppKit, Display PostScript, Objective-C, Foundation and the
   kits), or the Mach calls. The SDK does not supply them. Refer to the

@@ -2,14 +2,15 @@
 
 [![built with clang-retro](https://clang-retro.github.io/assets/brand/badges/built-with.svg)](https://clang-retro.github.io/)
 
-Completeness: [8%](docs/completeness.md) of the NEXTSTEP 3.3 developer API.
+Completeness: [14%](docs/completeness.md) of the NEXTSTEP 3.3 developer API.
 
 Sysroots, examples and tests for NeXTSTEP and OPENSTEP on the 68k and the
 i386. You compile with clang from
 [clang-retro/llvm](https://github.com/clang-retro/llvm) and link with
 Apple's classic linker, `ld_classic`, which this repository builds from
 source. The C library is [picolibc](https://github.com/clang-retro/picolibc)
-with its NeXTSTEP layer. The result is a static command-line program that
+with its NeXTSTEP layer, and [libsys](docs/libsys.md) adds the BSD calls,
+sockets and NeXT's C library additions. The result is a static command-line program that
 runs without NeXT's shared libraries.
 
 Nothing from NeXT or Apple is in this repository or in the sysroots.

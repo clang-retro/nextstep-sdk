@@ -211,8 +211,11 @@ class Machine:
             num = uc.reg_read(X.UC_X86_REG_EAX)
             # The arguments are on the stack above a return address.
             args = [self.word(sp + 4 + 4 * i) for i in range(6)]
+        second = None
         try:
             result = self.syscall(num, args)
+            if isinstance(result, tuple):
+                result, second = result
             err = False
         except OSError as e:
             result = e.errno if e.errno <= 34 else BSD_ERRNO.get(e.errno, 22)
@@ -229,13 +232,53 @@ class Machine:
             if bytes(uc.mem_read(pc, 2)) == b"\x4e\x44":
                 uc.reg_write(M.UC_M68K_REG_PC, pc + 2)
             uc.reg_write(M.UC_M68K_REG_D0, result)
+            if second is not None:
+                uc.reg_write(M.UC_M68K_REG_D1, second & 0xFFFFFFFF)
             sr = uc.reg_read(M.UC_M68K_REG_SR)
             uc.reg_write(M.UC_M68K_REG_SR, (sr | 1) if err else (sr & ~1))
         else:
             uc.reg_write(X.UC_X86_REG_EAX, result)
+            if second is not None:
+                uc.reg_write(X.UC_X86_REG_EDX, second & 0xFFFFFFFF)
             fl = uc.reg_read(X.UC_X86_REG_EFLAGS)
             uc.reg_write(X.UC_X86_REG_EFLAGS, (fl | 1) if err else (fl & ~1))
             uc.reg_write(X.UC_X86_REG_EIP, eip + 7)
+
+    def new_fd(self, h):
+        """Give the lowest free program descriptor to host descriptor h."""
+        n = 0
+        while n in self.fds:
+            n += 1
+        self.fds[n] = h
+        return n
+
+    def getdirentries(self, a):
+        """Put the 4.3BSD entries of the directory a[0] in the buffer a[1]
+        (a[2] bytes) and the position in *a[3]. Each call gives all the
+        entries that fit, from the current position."""
+        h = self.fd(a[0])
+        pos = os.lseek(h, 0, os.SEEK_CUR)
+        names = [".", ".."] + sorted(os.listdir(h))
+        out = b""
+        i = pos
+        while i < len(names):
+            name = names[i].encode("latin-1")
+            try:
+                ino = os.stat(name, dir_fd=h, follow_symlinks=False).st_ino if i > 1 else (
+                    os.fstat(h).st_ino if i == 0 else 2)
+            except OSError:
+                ino = 0
+            reclen = (8 + len(name) + 1 + 3) & ~3
+            if len(out) + reclen > a[2]:
+                break
+            rec = struct.pack(self.end + "IHH", ino & 0xFFFFFFFF or 1, reclen, len(name))
+            out += (rec + name + b"\0").ljust(reclen, b"\0")
+            i += 1
+        if a[3]:
+            self.uc.mem_write(a[3], struct.pack(self.end + "i", pos))
+        self.uc.mem_write(a[1], out)
+        os.lseek(h, i, os.SEEK_SET)
+        return len(out)
 
     def fd(self, n):
         """Return the host file descriptor for program descriptor n."""
@@ -276,12 +319,7 @@ class Machine:
                               (0x800, os.O_EXCL), (0x4, os.O_NONBLOCK), (0x10, os.O_NOCTTY)):
                 if f & bit:
                     flags |= host
-            h = os.open(self.cstr(a[0]), flags, a[2] & 0o7777)
-            n = 3
-            while n in self.fds:
-                n += 1
-            self.fds[n] = h
-            return n
+            return self.new_fd(os.open(self.cstr(a[0]), flags, a[2] & 0o7777))
         if num == 6:  # close
             h = self.fd(a[0])
             del self.fds[a[0]]
@@ -297,8 +335,8 @@ class Machine:
         if num == 19:  # lseek
             off = struct.unpack("i", struct.pack("I", a[1]))[0]
             return os.lseek(self.fd(a[0]), off, a[2])
-        if num == 20:  # getpid
-            return os.getpid()
+        if num == 20:  # getpid: the process and the parent process IDs
+            return os.getpid(), os.getppid()
         if num == 33:  # access
             if not os.access(self.cstr(a[0]), a[1]):
                 raise OSError(errno.EACCES, "access")
@@ -337,6 +375,39 @@ class Machine:
         if num == 137:  # rmdir
             os.rmdir(self.cstr(a[0]))
             return 0
+        if num == 24:  # getuid: real and effective user IDs
+            return os.getuid(), os.geteuid()
+        if num == 47:  # getgid: real and effective group IDs
+            return os.getgid(), os.getegid()
+        if num == 41:  # dup
+            return self.new_fd(os.dup(self.fd(a[0])))
+        if num == 90:  # dup2
+            h = os.dup(self.fd(a[0]))
+            if a[1] in self.fds and self.fds[a[1]] > 2:
+                os.close(self.fds[a[1]])
+            self.fds[a[1]] = h
+            return a[1]
+        if num == 42:  # pipe: the read and the write descriptors
+            r, w = os.pipe()
+            return self.new_fd(r), self.new_fd(w)
+        if num == 60:  # umask
+            return os.umask(a[0] & 0o777)
+        if num == 64:  # getpagesize
+            return 8192
+        if num == 87:  # gethostname
+            name = b"nextstep-run"
+            uc.mem_write(a[0], name[:a[1] - 1] + b"\0")
+            return 0
+        if num == 89:  # getdtablesize
+            return 256
+        if num == 93:  # select: only a timeout, with no descriptors
+            if a[0] == 0 and a[4]:
+                sec, usec = struct.unpack(self.end + "ii", uc.mem_read(a[4], 8))
+                time.sleep(sec + usec / 1e6)
+                return 0
+            raise OSError(errno.ENOSYS, "select")
+        if num == 156:  # getdirentries
+            return self.getdirentries(a)
         print(f"nextstep-run: system call {num} is not known", file=sys.stderr)
         raise OSError(errno.ENOSYS, "ENOSYS")
 
