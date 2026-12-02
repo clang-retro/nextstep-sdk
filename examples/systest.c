@@ -3,19 +3,22 @@
 /*
  * Checks libsys, the NeXTSTEP system layer of the SDK: BSD calls with two
  * results, descriptors, pipes, directories, the current directory,
- * internet addresses, the network data base, sigsetjmp and NeXT's C
- * library additions. Prints one line per failure and a summary.
+ * internet addresses, the network data base, sigsetjmp, the kernel
+ * signals, the terminal calls and NeXT's C library additions. Prints one line per failure and a summary.
  */
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <unistd.h>
 
 char *strcpyn(char *, const char *, int);
@@ -40,6 +43,134 @@ struct q {
     struct q *next, *prev;
     int v;
 };
+
+static volatile int caught, caught_sig, blocked_in_handler, info_signo;
+
+/* Count a signal and keep the signal mask that the handler sees. */
+static void
+on_signal(int sig)
+{
+    caught++;
+    caught_sig = sig;
+    blocked_in_handler = sigblock(0);
+}
+
+/* Keep the signal number from the siginfo of a sigaction handler. */
+static void
+on_info(int sig, siginfo_t *info, void *ctx)
+{
+    (void)ctx;
+    caught++;
+    info_signo = info->si_signo == sig ? sig : -1;
+}
+
+/* Check the kernel signals: sigvec, signal, sigaction, the masks,
+ * sigpending and sigsuspend. */
+static void
+check_signals(void)
+{
+    struct sigvec v = {on_signal, sigmask(SIGUSR2), 0}, ov;
+    struct sigaction a, oa;
+    sigset_t set, pend;
+    long x = 12345, y = 678;
+
+    caught = 0;
+    CHECK(signal(SIGUSR1, on_signal) == SIG_DFL);
+    CHECK(raise(SIGUSR1) == 0 && caught == 1 && caught_sig == SIGUSR1);
+    CHECK(x * y == 12345L * 678); /* the registers came back */
+    CHECK(sigvec(SIGUSR1, &v, &ov) == 0 && ov.sv_handler == on_signal);
+    CHECK(kill(getpid(), SIGUSR1) == 0 && caught == 2);
+    CHECK((blocked_in_handler & (sigmask(SIGUSR1) | sigmask(SIGUSR2))) ==
+          (sigmask(SIGUSR1) | sigmask(SIGUSR2)));
+    CHECK((sigblock(0) & sigmask(SIGUSR1)) == 0);
+
+    /* A blocked signal waits until the program unblocks it. */
+    sigemptyset(&set);
+    sigaddset(&set, SIGUSR1);
+    CHECK(sigprocmask(SIG_BLOCK, &set, NULL) == 0);
+    raise(SIGUSR1);
+    CHECK(caught == 2);
+    CHECK(sigpending(&pend) == 0 && sigismember(&pend, SIGUSR1));
+    CHECK(sigprocmask(SIG_UNBLOCK, &set, NULL) == 0 && caught == 3);
+
+    /* sigsuspend returns after the handler, with the old mask. */
+    sigprocmask(SIG_BLOCK, &set, NULL);
+    raise(SIGUSR1);
+    sigemptyset(&pend);
+    CHECK(sigsuspend(&pend) == -1 && errno == EINTR && caught == 4);
+    CHECK(sigprocmask(SIG_SETMASK, NULL, &pend) == 0 && sigismember(&pend, SIGUSR1));
+    sigprocmask(SIG_UNBLOCK, &set, NULL);
+
+    /* sigaction with SA_SIGINFO and SA_RESETHAND. */
+    memset(&a, 0, sizeof(a));
+    a.sa_sigaction = on_info;
+    a.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    CHECK(sigaction(SIGUSR2, &a, NULL) == 0);
+    CHECK(raise(SIGUSR2) == 0 && caught == 5 && info_signo == SIGUSR2);
+    CHECK(sigaction(SIGUSR2, NULL, &oa) == 0 && oa.sa_handler == SIG_DFL);
+
+    /* An ignored signal does nothing. */
+    CHECK(signal(SIGUSR1, SIG_IGN) == on_signal);
+    CHECK(raise(SIGUSR1) == 0 && caught == 5);
+    CHECK(sigvec(SIGKILL, &v, NULL) == -1 && errno == EINVAL);
+    signal(SIGUSR1, SIG_DFL);
+}
+
+int ioctl(int, unsigned long, void *);
+void cfmakeraw(struct termios *);
+int cfsetspeed(struct termios *, speed_t);
+struct sgttyb;
+int gtty(int, struct sgttyb *);
+
+/* The kernel termios structure, to examine the values that the kernel
+ * gets. */
+struct nx_termios {
+    unsigned long iflag, oflag, cflag, lflag;
+    unsigned char cc[17];
+    char ispeed, ospeed;
+};
+
+/* Check the terminal calls. nextstep-run.py gives an emulated terminal
+ * for /dev/nextstep-run-tty; on other systems only the error checks
+ * run. */
+static void
+check_terminal(void)
+{
+    struct termios t;
+    struct nx_termios k;
+    struct winsize w;
+    int fds[2], fd;
+
+    CHECK(pipe(fds) == 0);
+    CHECK(tcgetattr(fds[0], &t) == -1 && errno == ENOTTY);
+    close(fds[0]);
+    close(fds[1]);
+    fd = open("/dev/nextstep-run-tty", O_RDWR);
+    if (fd < 0)
+        return;
+    CHECK(tcgetattr(fd, &t) == 0);
+    CHECK((t.c_lflag & (ICANON | ECHO | ISIG)) == (ICANON | ECHO | ISIG));
+    CHECK((t.c_iflag & ICRNL) && (t.c_oflag & ONLCR) && (t.c_cflag & CSIZE) == CS8);
+    CHECK(t.c_cc[VINTR] == 3 && t.c_cc[VEOF] == 4 && t.c_cc[VMIN] == 1);
+    CHECK(cfgetispeed(&t) == B9600 && cfgetospeed(&t) == B9600);
+    cfmakeraw(&t);
+    CHECK(cfsetspeed(&t, B19200) == 0 && cfsetospeed(&t, 12345) == -1);
+    CHECK(tcsetattr(fd, TCSAFLUSH, &t) == 0);
+    CHECK(ioctl(fd, 0x40247413UL, &k) == 0); /* TIOCGETA */
+    CHECK((k.lflag & 0x68) == 0 && (k.iflag & 0x100) == 0 && (k.cflag & 0x300) == 0x300);
+    CHECK(k.cc[9] == 1 && k.cc[4] == 3 && k.cc[11] == 0x17 && k.ispeed == 14);
+    CHECK(tcgetattr(fd, &t) == 0 && !(t.c_lflag & ICANON) && cfgetospeed(&t) == B19200);
+    CHECK(tcsetattr(fd, 9, &t) == -1 && errno == EINVAL);
+    CHECK(tcflush(fd, TCIOFLUSH) == 0 && tcdrain(fd) == 0 && tcflow(fd, TCOOFF) == 0);
+    CHECK(tcflow(fd, TCOON) == 0 && tcsendbreak(fd, 0) == 0);
+    CHECK(tcgetpgrp(fd) == getpid() && tcsetpgrp(fd, 77) == 0 && tcgetpgrp(fd) == 77);
+    CHECK(tcgetwinsize(fd, &w) == 0 && w.ws_row == 24 && w.ws_col == 80);
+    CHECK(gtty(fd, (struct sgttyb *)k.cc) == 0);
+    w.ws_row = 30;
+    w.ws_col = 100;
+    CHECK(tcsetwinsize(fd, &w) == 0 && tcgetwinsize(fd, &w) == 0 && w.ws_col == 100);
+    close(fd);
+}
 
 /* Run the checks and print the summary. Return the number of failures. */
 int
@@ -141,6 +272,9 @@ main(void)
     CHECK(re_comp("^ab*c$") == NULL && re_exec("abbbc") == 1 && re_exec("ac") == 1 &&
           re_exec("abd") == 0);
     CHECK(sys_nerr > 34 && sys_errlist[2] && sys_errlist[2][0]);
+
+    check_signals();
+    check_terminal();
 
     printf("systest: %d checks, %d failures\n", checks, failures);
     return failures;

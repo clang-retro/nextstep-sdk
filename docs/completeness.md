@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 25%** (843 of 3433 symbols). The value is the same for
+**Completeness: 25%** (867 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -55,7 +55,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 299 | 52% |
+| `bsd` | 572 | 323 | 56% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
@@ -86,18 +86,19 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **843** | **25%** |
+| **Total** | **3433** | **867** | **25%** |
 
 These are the gaps:
 
 - `ansi`: `alloca` is a compiler builtin, not a function. `va_end` is a
   macro.
 - `bsd`: libsys supplies the BSD system calls, sockets, the network
-  data base, the directory functions and the system files. It does not
-  supply the signal handler calls (`sigvec`, `sigaction`), the
-  terminal calls (`tcgetattr` and the others), curses, the resolver,
-  RPC, YP, the multiple-precision functions, `crypt` and the
-  profiling functions. Refer to [libsys.md](libsys.md).
+  data base, the directory functions, the system files, the kernel
+  signals (`sigvec`, `sigaction` and the others) and the terminal
+  calls (`tcgetattr` and the others). It does not supply curses, the
+  resolver, RPC, YP, the multiple-precision functions, `crypt`, the
+  remote shell functions (`rcmd` and the others) and the profiling
+  functions. Refer to [libsys.md](libsys.md).
 - `objc`: libsys supplies all the names except `table`, which is
   private: the zones, the exceptions, the hash tables, the unique
   strings, the Objective-C run time, the typed streams, the localized

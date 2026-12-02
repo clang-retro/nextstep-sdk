@@ -234,8 +234,7 @@ Do not put files from NeXT media in this repository.
   `double` values in `d0` and `d1`. NeXT's gcc returns them in `fp0`.
   Thus you cannot mix floating-point functions with code from NeXT's
   compiler.
-- Signal handlers do not get signals from the kernel. The C library is
-  not safe for threads. Refer to the limits in [libsys.md](libsys.md).
+- The C library is not safe for threads. Refer to the limits in [libsys.md](libsys.md).
 - The Mach calls were tested only in `nextstep-run.py`, not on a real
   NeXTSTEP system.
 - SPARC and HP-PA are not supported. LLVM has no HP-PA back end.
