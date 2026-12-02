@@ -6,6 +6,7 @@
 
 #include <mach/mach_error.h>
 #include <mach/mach_host.h>
+#include <mach/exc.h>
 #include <mach/mach_init.h>
 #include <mach/mach_interface.h>
 #include <mach/mach_traps.h>

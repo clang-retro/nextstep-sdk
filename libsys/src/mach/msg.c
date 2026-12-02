@@ -47,3 +47,29 @@ msg_rpc(msg_header_t *header, msg_option_t option, msg_size_t rcv_size, msg_time
         r = msg_receive_trap(header, option, rcv_size, reply, rcv_timeout);
     return r;
 }
+
+#define MACH_SEND_MSG         0x00000001
+#define MACH_RCV_MSG          0x00000002
+#define MACH_SEND_INTERRUPT   0x00000040
+#define MACH_RCV_INTERRUPT    0x00000400
+#define MACH_SEND_INTERRUPTED 0x10000007
+#define MACH_RCV_INTERRUPTED  0x10004005
+
+/* Send and/or receive a message in the Mach 3.0 format with
+ * mach_msg_trap. Repeat the send or the receive if a signal interrupts
+ * it, unless option has MACH_SEND_INTERRUPT or MACH_RCV_INTERRUPT. */
+int
+mach_msg(void *msg, int option, unsigned int send_size, unsigned int rcv_size, port_t rcv_name,
+         unsigned int timeout, port_t notify)
+{
+    int r = mach_msg_trap(msg, option, send_size, rcv_size, rcv_name, timeout, notify);
+
+    if ((option & MACH_SEND_MSG) && !(option & MACH_SEND_INTERRUPT))
+        while (r == MACH_SEND_INTERRUPTED)
+            r = mach_msg_trap(msg, option, send_size, rcv_size, rcv_name, timeout, notify);
+    if ((option & MACH_RCV_MSG) && !(option & MACH_RCV_INTERRUPT))
+        while (r == MACH_RCV_INTERRUPTED)
+            r = mach_msg_trap(msg, option & ~MACH_SEND_MSG, 0, rcv_size, rcv_name, timeout,
+                              notify);
+    return r;
+}

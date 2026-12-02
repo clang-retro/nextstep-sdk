@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 21%** (735 of 3433 symbols). The value is the same for
+**Completeness: 22%** (765 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -59,7 +59,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
-| `mach` | 159 | 129 | 81% |
+| `mach` | 159 | 159 | 100% |
 | `objc` | 119 | 44 | 37% |
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
@@ -86,7 +86,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **735** | **21%** |
+| **Total** | **3433** | **765** | **22%** |
 
 These are the gaps:
 
@@ -104,11 +104,10 @@ These are the gaps:
 - `mach-o`: libsys supplies the byte swap functions, the architecture
   table, `getsect*`, `getsegbyname` and `nlist`. It does not supply the
   run-time loader (`rld_*`).
-- `mach`: libsys supplies the Mach traps, `msg_send`, `msg_receive`,
-  `msg_rpc`, the kernel calls of the `mach` and `mach_host`
-  interfaces, `mach_init`, the MIG support functions and the error
-  messages. It does not supply the C threads (`cthread_*`, `mutex_*`,
-  `condition_*`) and the exception server (`exc_server`).
+- `mach`: libsys supplies all the names: the Mach traps, the message
+  calls, the kernel calls of the `mach` and `mach_host` interfaces,
+  `mach_init`, the MIG support functions, the error messages, the C
+  threads and the exception messages.
 - `streams`: libsys supplies all the stream functions except
   `NXOpenPort`, which needs Mach messages.
 - `btree`: libsys supplies the comparators except

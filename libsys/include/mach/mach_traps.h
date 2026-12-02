@@ -34,6 +34,10 @@ msg_return_t msg_send_trap(msg_header_t *header, msg_option_t option, msg_size_t
                            msg_timeout_t send_timeout);
 msg_return_t msg_receive_trap(msg_header_t *header, msg_option_t option, msg_size_t rcv_size,
                               port_name_t rcv_name, msg_timeout_t rcv_timeout);
+int mach_msg_trap(void *msg, int option, unsigned int send_size, unsigned int rcv_size,
+                  port_t rcv_name, unsigned int timeout, port_t notify);
+int mach_msg(void *msg, int option, unsigned int send_size, unsigned int rcv_size,
+             port_t rcv_name, unsigned int timeout, port_t notify);
 msg_return_t msg_rpc_trap(msg_header_t *header, msg_option_t option, msg_size_t send_size,
                           msg_size_t rcv_size, msg_timeout_t send_timeout,
                           msg_timeout_t rcv_timeout);
