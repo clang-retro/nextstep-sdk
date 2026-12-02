@@ -29,8 +29,7 @@ seg_in(const struct mach_header *mhp, const char *segname)
 /* Return the section sectname of segment segname in the header mhp, or
  * null. */
 const struct section *
-getsectbynamefromheader(const struct mach_header *mhp, const char *segname,
-                        const char *sectname)
+getsectbynamefromheader(const struct mach_header *mhp, const char *segname, const char *sectname)
 {
     const struct load_command *lc = (const void *)(mhp + 1);
     for (unsigned long i = 0; i < mhp->ncmds; i++) {
@@ -95,4 +94,18 @@ getmachheaders(void)
     list[0] = (struct mach_header *)&_mh_execute_header;
     list[1] = NULL;
     return list;
+}
+
+/* Return the address of section sectname of segment segname of the
+ * shared library libname, and put its size in *size. A static program
+ * has no shared libraries, so put 0 in *size and return null. */
+char *
+getsectdatafromlib(const char *libname, const char *segname, const char *sectname, int *size)
+{
+    (void)libname;
+    (void)segname;
+    (void)sectname;
+    if (size)
+        *size = 0;
+    return NULL;
 }

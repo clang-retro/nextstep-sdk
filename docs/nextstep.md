@@ -49,6 +49,7 @@ Each sysroot has:
 - `usr/lib/crt0.o`: the start code.
 - `usr/lib/libc.a`: picolibc and libsys (refer to [libsys.md](libsys.md)).
 - `usr/lib/libm.a`: picolibc's mathematics library.
+- `usr/lib/libmp.a`: the multiple-precision integers (`-lmp`).
 - `usr/lib/libclang_rt.builtins.a`: the compiler-rt builtins.
 
 If you also set `CONSOLEUI_SRC` to a clang-retro/consoleui checkout,
@@ -160,7 +161,7 @@ Do this step:
     CC=.../bin/clang SYSROOT_DIR=OUT tests/run-tests.sh [TESTOUT]
 
 The script compiles `examples/hello.c`, `examples/abitest.c` and
-`examples/systest.c`, `examples/rpctest.c`, `examples/kittest.c`,
+`examples/systest.c`, `examples/rpctest.c`, `examples/mptest.c`, `examples/kittest.c`,
 `examples/machtest.c` and `examples/objctest.m` for each processor and
 runs them in `tools/nextstep-run.py`. If you set `CONSOLEUI_SRC`, it
 also compiles and runs the curses and CXL tests of consoleui. This

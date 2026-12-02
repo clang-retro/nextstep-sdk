@@ -13,7 +13,10 @@
 #include <des_crypt.h>
 #include <dirent.h>
 #include <errno.h>
+#include <exportent.h>
 #include <fcntl.h>
+#include <mach-o/getsect.h>
+#include <monitor.h>
 #include <netdb.h>
 #include <poll.h>
 #include <resolv.h>
@@ -22,9 +25,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/vlimit.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -333,6 +338,63 @@ check_time_poll(void)
     CHECK(Def_term && !strcmp(Def_term, "unknown"));
 }
 
+/* Check the export table, vlimit, getsectdatafromlib and the profiling
+ * functions. */
+static void
+check_misc_tables(void)
+{
+    FILE *f = tmpfile();
+    struct exportent *x;
+    struct {
+        char *lowpc, *highpc;
+        int ncnt;
+    } h;
+    struct {
+        char *from, *self;
+        long count;
+    } arc;
+    static char text[4096]; /* a false text range for the call counts */
+    int size = 1, fd, cur;
+    CHECK(f != NULL);
+    if (f) {
+        CHECK(addexportent(f, "/usr", "ro,access=a:b") == 0);
+        CHECK(addexportent(f, "/home", "") == 0);
+        CHECK(addexportent(f, "/x", "rw") == 0);
+        CHECK(remexportent(f, "/home") == 0 && remexportent(f, "/none") == -1);
+        x = getexportent(f);
+        CHECK(x && !strcmp(x->xent_dirname, "/usr") && !strcmp(x->xent_options, "ro,access=a:b"));
+        CHECK(x && !strcmp(getexportopt(x, "access"), "a:b") && !*getexportopt(x, RO_OPT) &&
+              getexportopt(x, "rw") == NULL);
+        x = getexportent(f);
+        CHECK(x && !strcmp(x->xent_dirname, "/x"));
+        CHECK(getexportent(f) == NULL);
+        endexportent(f);
+    }
+    cur = vlimit(LIM_CORE, -1);
+    CHECK(cur != -1 && vlimit(LIM_CORE, cur) == cur);
+    CHECK(vlimit(99, 0) == -1 && errno == EINVAL);
+    CHECK(getsectdatafromlib("libsys_s", "__TEXT", "__text", &size) == NULL && size == 0);
+
+    monstartup(text, text + 4096);
+    moncount(text + 10, text + 100);
+    moncount(text + 10, text + 100);
+    moncount(text + 10, text + 5000);
+    monoutput("gmon.out");
+    monstartup(NULL, NULL);
+    fd = open("gmon.out", O_RDONLY);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(read(fd, &h, sizeof h) == (int)sizeof h);
+        CHECK(h.lowpc == text && h.highpc == text + 4096);
+        CHECK(lseek(fd, h.ncnt, SEEK_SET) == h.ncnt);
+        CHECK(read(fd, &arc, sizeof arc) == (int)sizeof arc && arc.count == 2 &&
+              arc.self == text + 100);
+        CHECK(read(fd, &arc, sizeof arc) == 0);
+        close(fd);
+    }
+    unlink("gmon.out");
+}
+
 int
 main(void)
 {
@@ -438,6 +500,7 @@ main(void)
     check_random_crypt();
     check_resolver();
     check_time_poll();
+    check_misc_tables();
 
     printf("systest: %d checks, %d failures\n", checks, failures);
     return failures;

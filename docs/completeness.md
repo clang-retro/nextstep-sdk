@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 32%** (1084 of 3433 symbols). The value is the same for
+**Completeness: 33%** (1116 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -56,7 +56,7 @@ the curses library).
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 529 | 92% |
+| `bsd` | 572 | 559 | 98% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
@@ -65,7 +65,7 @@ the curses library).
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
 | `foundation` | 84 | 0 | 0% |
-| `g++` | 68 | 12 | 18% |
+| `g++` | 68 | 14 | 21% |
 | `mach-o` | 61 | 28 | 46% |
 | `drivers` | 42 | 0 | 0% |
 | `db` | 39 | 0 | 0% |
@@ -87,7 +87,7 @@ the curses library).
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **1084** | **32%** |
+| **Total** | **3433** | **1116** | **33%** |
 
 These are the gaps:
 
@@ -99,12 +99,16 @@ These are the gaps:
   calls (`tcgetattr` and the others), the resolver, `crypt` and DES,
   the remote shell functions (`rcmd` and the others), Sun RPC (the
   clients, the servers, the port mapper and the XDR functions of the
-  services) and the YP client. The sysroot also has curses
+  services), the YP client, the profiling functions (`monstartup`
+  and the others), `vlimit` and the export, mail alias and printer
+  data bases. The sysroot also has curses
   (PDCurses from clang-retro/consoleui) when `build-sysroot.sh` gets
-  `CONSOLEUI_SRC`. libsys does not supply the
-  multiple-precision functions (`itom` and the others), the profiling
-  functions (`monstartup` and the others), the export, alias, printer
-  and disk data bases, `getcap`, `quota`, `vlimit` and `re_compile`. Refer to [libsys.md](libsys.md).
+  `CONSOLEUI_SRC`. `libmp.a` has the multiple-precision functions.
+  The SDK does not supply `add_profil`, `convert_ts_to_tv`,
+  `dbm_forder`, `getcap`, the disk data base (`getdiskbyname`,
+  `getdiskbydev`), `putpwpasswd`, `quota`, `rpause`, the NeXT
+  `regex.h` functions (`re_compile`, `re_match`, `recmp`) and
+  `dummy`. Refer to [libsys.md](libsys.md).
 - `objc`: libsys supplies all the names except `table`, which is
   private: the zones, the exceptions, the hash tables, the unique
   strings, the Objective-C run time, the typed streams, the localized
