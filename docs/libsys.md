@@ -29,6 +29,8 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | RPC clients | `src/rpc/udp.c`, `src/rpc/tcp.c`, `src/rpc/raw.c`, `src/rpc/clnt_misc.c` | `clnt_create`, `clntudp_create`, `clntudp_bufcreate`, `clnttcp_create`, `clntraw_create`, `clnt_sperrno`, `clnt_perrno`, `clnt_sperror`, `clnt_perror`, `clnt_spcreateerror`, `clnt_pcreateerror`, `clnt_syslog` |
 | RPC servers | `src/rpc/svc.c`, `src/rpc/udp.c`, `src/rpc/tcp.c`, `src/rpc/raw.c` | `svc_register`, `svc_unregister`, `xprt_register`, `xprt_unregister`, `svc_sendreply`, the `svcerr_` functions, `svc_getreq`, `svc_getreqset`, `svc_run`, `svcudp_create`, `svcudp_bufcreate`, `svctcp_create`, `svcfd_create`, `svcraw_create` |
 | Port mapper | `src/rpc/pmap.c`, `src/rpc/rpc_prot.c` | `pmap_set`, `pmap_unset`, `pmap_getport`, `pmap_getmaps`, `pmap_rmtcall`, `clnt_broadcast`, `xdr_pmap`, `xdr_pmaplist`, `xdr_rmtcall_args`, `xdr_rmtcallres` |
+| RPC service data | `src/rpcsvc/svc_xdr.c` | the XDR functions of `rpcsvc/mount.h`, `bootparam.h`, `ether.h`, `rquota.h`, `rstat.h`, `rusers.h`, `spray.h`, `rex.h`, `sm_inter.h`, `yppasswd.h`, `klm_prot.h`, `nlm_prot.h` and `rpc/key_prot.h`, and `xdr_timeval` |
+| YP (NIS) | `src/rpcsvc/yp.c` | the XDR functions of `rpcsvc/yp_prot.h`, `yp_bind`, `yp_unbind`, `yp_get_default_domain`, `yp_match`, `yp_first`, `yp_next`, `yp_master`, `yp_order`, `yp_all`, `yperr_string`, `ypprot_err`, `yppasswd`, `havedisk` |
 | System log | `src/bsd/syslog.c` | `openlog`, `syslog`, `vsyslog`, `closelog`, `setlogmask` |
 | Directories | `src/bsd/dirent.c`, `src/bsd/getcwd.c` | `opendir`, `fdopendir`, `readdir`, `closedir`, `rewinddir`, `telldir`, `seekdir`, `dirfd`, `scandir`, `alphasort`, `getcwd`, `getwd` |
 | System files | `src/bsd/etcfiles.c` | `getusershell` (`/etc/shells`), `getttyent` (`/etc/ttys`), `getfsent` (`/etc/fstab`) and their related functions |
@@ -69,6 +71,11 @@ the kernel interface, and the Objective-C headers `objc/objc-runtime.h`,
 `rpc/auth.h`, `rpc/auth_unix.h`, `rpc/clnt.h`, `rpc/rpc_msg.h`, `rpc/svc.h`,
 `rpc/svc_auth.h`, `rpc/pmap_prot.h`, `rpc/pmap_clnt.h` and `rpc/pmap_rmt.h`.
 The XDR functions (`rpc/xdr.h` and `rpc/types.h`) come from picolibc.
+The service headers are `rpc/key_prot.h` and the `rpcsvc` headers
+`mount.h`, `bootparam.h`, `ether.h`, `rquota.h`, `rstat.h`, `rusers.h`,
+`spray.h`, `rex.h`, `sm_inter.h`, `yppasswd.h`, `klm_prot.h`,
+`nlm_prot.h`, `yp_prot.h` and `ypclnt.h`. `utmp.h` replaces picolibc's
+`utmp.h`, which needs a header that picolibc does not install.
 
 ## How the system calls work
 
@@ -255,6 +262,14 @@ values for each call:
   transports, the port mapper calls and `clnt_broadcast` were not
   tested. The raw transports and the XDR functions of the messages were
   tested. `clnt_broadcast` sends only to `INADDR_BROADCAST`.
+- The YP client asks `ypbind` on the local host for a server. It does
+  not read NetInfo. It keeps one binding for each domain, and removes
+  the binding after an RPC failure.
+- picolibc's `struct passwd` has no `pw_passwd` and no `pw_gecos`.
+  `xdr_yppasswd` sends empty strings for them. Thus `yppasswd` cannot
+  send a new password.
+- The XDR functions of `ether.h` and `rex.h` follow the data in the
+  headers. They were not compared with a NeXT server.
 - `crypt`, `ecb_crypt` and `cbc_crypt` use DES in software. They are
   slow. `ecb_crypt` and `cbc_crypt` return `DESERR_NOHWDEVICE` if you
   ask for `DES_HW`, because there is no DES hardware. The SDK does not
@@ -309,8 +324,9 @@ pipes, directories, `getcwd`, internet addresses, the host data base,
 `sigsetjmp`, the signals, the terminal calls, the state of `random`,
 `crypt` and DES (with the test values of FIPS 81), the resolver
 messages and the C library additions. `examples/rpctest.c` examines
-the RPC messages, `AUTH_UNIX`, the port mapper data, the error messages
-and calls through the raw transports. `examples/kittest.c` examines
+the RPC messages, `AUTH_UNIX`, the port mapper data, the error messages,
+calls through the raw transports, and the XDR functions of the services
+and of YP. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
