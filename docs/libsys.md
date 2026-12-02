@@ -13,9 +13,11 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Group | Source | Functions |
 |---|---|---|
 | Processes, users and groups | `src/bsd/proc.c` | `fork`, `vfork`, `getppid`, `getuid`, `geteuid`, `getgid`, `getegid`, `setuid` and the other ID calls, `getgroups`, `setgroups`, `getpgrp`, `setpgrp`, `setpgid`, `setsid`, `killpg`, `execve`, `execle`, `getdtablesize`, `getpriority`, `setpriority`, `nice`, `acct`, `reboot`, `chroot`, `setprivexec`, `profil` |
-| Files and descriptors | `src/bsd/files.c` | `dup`, `dup2`, `pipe`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `chown`, `fchown`, `mknod`, `mkfifo`, `truncate`, `ftruncate`, `fsync`, `sync`, `flock`, `umask`, `fcntl`, `ioctl`, `readv`, `writev`, `getdirentries`, `mount`, `unmount` |
+| Files and descriptors | `src/bsd/files.c` | `lockf`, `dup`, `dup2`, `pipe`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `chown`, `fchown`, `mknod`, `mkfifo`, `truncate`, `ftruncate`, `fsync`, `sync`, `flock`, `umask`, `fcntl`, `ioctl`, `readv`, `writev`, `getdirentries`, `mount`, `unmount` |
 | Time, timers and resources | `src/bsd/time.c` | `getitimer`, `setitimer`, `utimes`, `utime`, `settimeofday`, `adjtime`, `getrusage`, `getrlimit`, `setrlimit`, `wait4`, `wait3`, `waitpid`, `select`, `usleep`, `alarm`, `ualarm`, `times` |
 | Signal masks | `src/bsd/signal.c` | `sigblock`, `sigsetmask`, `sigpause`, `pause`, and the functions of the `sigemptyset` group |
+| Signals | `src/bsd/sigvec.c`, `src/bsd/sigtramp.S` | `sigvec`, `sigstack`, `sigreturn`, `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `signal`, `siginterrupt`, `raise` |
+| Terminal calls | `src/bsd/termios.c` | `tcgetattr`, `tcsetattr`, `cfgetispeed`, `cfgetospeed`, `cfsetispeed`, `cfsetospeed`, `cfsetspeed`, `cfmakeraw`, `tcdrain`, `tcflow`, `tcflush`, `tcsendbreak`, `tcgetpgrp`, `tcsetpgrp`, `tcgetwinsize`, `tcsetwinsize`, `gtty`, `stty` |
 | Sockets | `src/bsd/socket.c` | `socket`, `socketpair`, `bind`, `connect`, `listen`, `accept`, `getpeername`, `getsockname`, `getsockopt`, `setsockopt`, `send`, `sendto`, `sendmsg`, `recv`, `recvfrom`, `recvmsg`, `shutdown` |
 | System names | `src/bsd/sysinfo.c` | `gethostname`, `sethostname`, `getdomainname`, `setdomainname`, `gethostid`, `sethostid`, `uname`, `statfs`, `fstatfs` |
 | Internet addresses | `src/bsd/inet.c` | `htonl`, `htons`, `ntohl`, `ntohs`, `inet_aton`, `inet_addr`, `inet_network`, `inet_ntoa`, `inet_makeaddr`, `inet_lnaof`, `inet_netof` |
@@ -48,7 +50,8 @@ headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
 `netinet/in.h`, `arpa/inet.h`, `netdb.h`, `syslog.h`, `sys/vfs.h`,
 `sys/utsname.h`, `fstab.h`, `ttyent.h`, `mntent.h`, `objc/objc.h`,
 `objc/zone.h`, `objc/error.h`, `objc/hashtable.h`, `streams/streams.h`,
-`streams/streamsimpl.h`, `architecture/byte_order.h`, `mach/machine.h`,
+`streams/streamsimpl.h`, `sys/signal.h` (`sigvec`, `sigstack`,
+`struct sigcontext` and `sigmask`), `architecture/byte_order.h`, `mach/machine.h`,
 the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers,
 `btree/protocols.h`, `mach/mach.h` with the other `mach` headers of
 the kernel interface, and the Objective-C headers `objc/objc-runtime.h`,
@@ -140,6 +143,36 @@ stack, and the program calls `objc_msgSend_stret`. A method that returns
 a `float` or a `double` on the i386 uses `objc_msgSend_fpret`. A message
 to `nil` returns 0.
 
+## How the signals work
+
+`sigvec` keeps the handler of the program in the table `__sigcatch` and
+gives the kernel the trampoline `__sigtramp` in its place. For a caught
+signal, the kernel puts a `struct sigcontext` on the stack and starts
+`__sigtramp` with the signal number, the code and the address of the
+sigcontext. `__sigtramp` saves the scratch registers, calls the
+handler, and calls `sigreturn`. `sigreturn` sets the registers and the
+signal mask again from the sigcontext.
+
+`sigaction`, `sigprocmask`, `sigsuspend`, `signal` and `raise` use the
+kernel calls. A picolibc signal set has bit n for signal n. A kernel
+mask has bit n - 1. libsys changes between the two. A `sigaction`
+handler with `SA_SIGINFO` gets a `siginfo_t` with the signal number and
+the code. `signal` keeps the 4.3BSD rules: the handler stays, and
+system calls start again after the handler.
+
+`build-sysroot.sh` removes picolibc's emulation of `signal`, `raise`
+and `sigprocmask` from `libc.a`.
+
+## How the terminal calls work
+
+The kernel has the termios ioctls (`TIOCGETA`, `TIOCSETA`, `TIOCSETAW`,
+`TIOCSETAF`). The kernel structure and its flag values are different
+from picolibc's. `tcgetattr` and `tcsetattr` change each flag, each
+control character and each speed. `tcsetattr` keeps the kernel flags
+and characters that picolibc does not know (for example `VWERASE`). The
+kernel has only the speeds from 0 to 38400 baud. `cfsetispeed` and
+`cfsetospeed` return -1 for other speeds.
+
 ## How the typed streams work
 
 A typed stream writes values and objects to an NXStream in the
@@ -187,10 +220,13 @@ values for each call:
 
 ## Limits
 
-- `signal`, `raise` and `sigprocmask` are picolibc's emulation. They do
-  not change the kernel signal mask, and a handler does not get a
-  signal from the kernel. `sigblock`, `sigsetmask` and `sigpause` use
-  the kernel signal mask.
+- `<signal.h>` is picolibc's header. It does not declare `sigvec`,
+  `sigstack` and the other 4.3BSD calls. Include `<sys/signal.h>` for
+  them.
+- `cfmakeraw` and `cfsetspeed` are not in picolibc's `<termios.h>`.
+  Declare them in your program.
+- The signals and the terminal calls were tested only in
+  `nextstep-run.py`. `lockf` was not tested.
 - The network data base functions read only the files in `/etc`. They
   do not read NetInfo, and they do not ask a DNS server.
 - `getcwd` has no system call. It goes up the tree with `..` and finds
@@ -237,7 +273,8 @@ values for each call:
 
 `examples/systest.c` examines the calls with two results, descriptors,
 pipes, directories, `getcwd`, internet addresses, the host data base,
-`sigsetjmp` and the C library additions. `examples/kittest.c` examines
+`sigsetjmp`, the signals, the terminal calls and the C library
+additions. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
@@ -245,6 +282,8 @@ error messages, the C threads and `exc_server`. `examples/objctest.m`
 examines the Objective-C run time, `Object`, `Protocol`, the common
 classes, the typed streams, `StreamTable`, `NXBundle` and the localized
 strings. `nextstep-run.py` runs
-the threads one at a time. It changes to the next thread at each
+the threads one at a time. It delivers the signals that a program sends
+to itself, and gives an emulated terminal for the path
+`/dev/nextstep-run-tty`. It changes to the next thread at each
 `swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the four programs in
 `nextstep-run.py` for the 68k and the i386.

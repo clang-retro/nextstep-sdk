@@ -60,6 +60,32 @@ class Exit(Exception):
         self.status = status
 
 
+# open() of this path gives an emulated terminal, for tests of the
+# terminal calls.
+FAKE_TTY = "/dev/nextstep-run-tty"
+
+
+def FAKE_TERMIOS(end):
+    """Return the kernel termios of a new emulated terminal: BRKINT,
+    ICRNL, IXON; OPOST, ONLCR; CS8, CREAD, HUPCL; ECHOE, ECHOK, ECHO,
+    ICANON, ISIG, IEXTEN; the usual control characters; 9600 baud."""
+    cc = bytes([4, 0xFF, 0x7F, 0x15, 3, 0x1C, 0x1A, 0x11, 0x13, 1, 0, 0x17,
+                0x12, 0x16, 0x0F, 0x19, 0xFF])
+    return struct.pack(end + "4I", 0x302, 0x3, 0x4B00, 0xEE) + cc + bytes([13, 13, 0])
+
+
+class SigReturn(Exception):
+    """Raised by sigreturn: the registers are already set."""
+
+
+# Signals whose default action does nothing: SIGURG, SIGCONT, SIGCHLD,
+# SIGIO, SIGWINCH. The stop signals (SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU)
+# also do nothing here.
+SIG_DEFAULT_IGNORE = {16, 19, 20, 23, 28, 17, 18, 21, 22}
+# SIGKILL and SIGSTOP cannot be caught or blocked.
+SIG_CANTMASK = (1 << 8) | (1 << 16)
+
+
 class Machine:
     """One emulated NeXTSTEP process."""
 
@@ -91,6 +117,11 @@ class Machine:
         self.load(ncmds)
         self.setup_stack([path] + argv)
         self.fds = {0: 0, 1: 1, 2: 2}
+        self.fake_ttys = {}  # descriptor: [termios bytes, pgrp, window size bytes]
+        self.sigvecs = [(0, 0, 0)] * 32  # handler, mask, flags
+        self.sigmask = 0       # bit n - 1 blocks signal n
+        self.sigpending = 0
+        self.pause_mask = None  # the mask to restore after sigpause
         self.mach = nextstep_mach.Mach(self)
         self.uc.hook_add(unicorn.UC_HOOK_INTR, self.on_interrupt)
         if not self.m68k:
@@ -281,6 +312,9 @@ class Machine:
             self.status = e.status
             uc.emu_stop()
             return
+        except SigReturn:
+            self.deliver_signals()
+            return
         result &= 0xFFFFFFFF
         if self.m68k:
             # Unicorn stops with the pc at the trap instruction; the kernel
@@ -300,6 +334,102 @@ class Machine:
             fl = uc.reg_read(X.UC_X86_REG_EFLAGS)
             uc.reg_write(X.UC_X86_REG_EFLAGS, (fl | 1) if err else (fl & ~1))
             uc.reg_write(X.UC_X86_REG_EIP, eip + 7)
+        self.deliver_signals()
+
+    # Signals.
+    def post_signal(self, sig):
+        """Send signal sig to the program: do the default action now, or
+        mark the signal as pending for its handler."""
+        handler = self.sigvecs[sig][0]
+        if handler == 1:  # SIG_IGN
+            return
+        if handler == 0:  # SIG_DFL
+            if sig in SIG_DEFAULT_IGNORE:
+                return
+            raise Exit(128 + sig)
+        self.sigpending |= 1 << (sig - 1)
+
+    def deliver_signals(self):
+        """Call the handler of the first pending signal that is not
+        blocked, as the kernel does: save the registers in a sigcontext
+        on the stack, and start the trampoline with sig, code and scp."""
+        ready = self.sigpending & ~(self.sigmask & ~SIG_CANTMASK)
+        if not ready:
+            return
+        sig = (ready & -ready).bit_length()
+        self.sigpending &= ~(1 << (sig - 1))
+        handler, hmask, _ = self.sigvecs[sig]
+        old_mask = self.sigmask if self.pause_mask is None else self.pause_mask
+        self.pause_mask = None
+        uc = self.uc
+        if self.m68k:
+            sp = uc.reg_read(M.UC_M68K_REG_A7)
+            sc = [0, old_mask, sp, uc.reg_read(M.UC_M68K_REG_PC),
+                  uc.reg_read(M.UC_M68K_REG_SR) & 0xFF, uc.reg_read(M.UC_M68K_REG_D0)]
+        else:
+            sp = uc.reg_read(X.UC_X86_REG_ESP)
+            sc = [0, old_mask] + [uc.reg_read(r) for r in (
+                X.UC_X86_REG_EAX, X.UC_X86_REG_EBX, X.UC_X86_REG_ECX, X.UC_X86_REG_EDX,
+                X.UC_X86_REG_EDI, X.UC_X86_REG_ESI, X.UC_X86_REG_EBP, X.UC_X86_REG_ESP,
+                X.UC_X86_REG_SS, X.UC_X86_REG_EFLAGS, X.UC_X86_REG_EIP, X.UC_X86_REG_CS,
+                X.UC_X86_REG_DS, X.UC_X86_REG_ES, X.UC_X86_REG_FS, X.UC_X86_REG_GS)]
+        scp = (sp - 4 * len(sc) - 64) & ~3
+        uc.mem_write(scp, struct.pack(self.end + f"{len(sc)}I", *sc))
+        frame = scp - 12
+        uc.mem_write(frame, struct.pack(self.end + "3I", sig, 0, scp))
+        self.sigmask |= hmask | (1 << (sig - 1))
+        if self.m68k:
+            uc.reg_write(M.UC_M68K_REG_A7, frame)
+            uc.reg_write(M.UC_M68K_REG_PC, handler)
+        else:
+            uc.reg_write(X.UC_X86_REG_ESP, frame)
+            uc.reg_write(X.UC_X86_REG_EIP, handler)
+
+    def sigreturn(self, scp):
+        """Set the registers and the signal mask from the sigcontext at
+        scp."""
+        uc = self.uc
+        if self.m68k:
+            sc = struct.unpack(self.end + "6I", uc.mem_read(scp, 24))
+            uc.reg_write(M.UC_M68K_REG_A7, sc[2])
+            uc.reg_write(M.UC_M68K_REG_PC, sc[3])
+            sr = uc.reg_read(M.UC_M68K_REG_SR)
+            uc.reg_write(M.UC_M68K_REG_SR, (sr & ~0xFF) | (sc[4] & 0xFF))
+            uc.reg_write(M.UC_M68K_REG_D0, sc[5])
+        else:
+            sc = struct.unpack(self.end + "18I", uc.mem_read(scp, 72))
+            for r, v in zip((X.UC_X86_REG_EAX, X.UC_X86_REG_EBX, X.UC_X86_REG_ECX,
+                             X.UC_X86_REG_EDX, X.UC_X86_REG_EDI, X.UC_X86_REG_ESI,
+                             X.UC_X86_REG_EBP, X.UC_X86_REG_ESP), sc[2:10]):
+                uc.reg_write(r, v)
+            uc.reg_write(X.UC_X86_REG_EFLAGS, sc[11])
+            uc.reg_write(X.UC_X86_REG_EIP, sc[12])
+        self.sigmask = sc[1] & ~SIG_CANTMASK
+        raise SigReturn()
+
+    def fake_tty_ioctl(self, tty, req, arg):
+        """Do terminal ioctl req on the emulated terminal tty."""
+        uc = self.uc
+        if req == 0x40247413:  # TIOCGETA
+            uc.mem_write(arg, tty[0])
+        elif req in (0x80247414, 0x80247415, 0x80247416):  # TIOCSETA, W, F
+            tty[0] = bytes(uc.mem_read(arg, 36))
+        elif req == 0x40067408:  # TIOCGETP
+            uc.mem_write(arg, bytes(6))
+        elif req == 0x40047477:  # TIOCGPGRP
+            uc.mem_write(arg, struct.pack(self.end + "i", tty[1]))
+        elif req == 0x80047476:  # TIOCSPGRP
+            tty[1] = struct.unpack(self.end + "i", uc.mem_read(arg, 4))[0]
+        elif req == 0x40087468:  # TIOCGWINSZ
+            uc.mem_write(arg, tty[2])
+        elif req == 0x80087467:  # TIOCSWINSZ
+            tty[2] = bytes(uc.mem_read(arg, 8))
+        elif req not in (0x80047410, 0x2000745E, 0x2000746E, 0x2000746F,
+                         0x2000747A, 0x2000747B):
+            # Not TIOCFLUSH, TIOCDRAIN, TIOCSTART, TIOCSTOP, TIOCCBRK,
+            # TIOCSBRK, which do nothing here.
+            raise OSError(errno.EINVAL, "ioctl")
+        return 0
 
     def new_fd(self, h):
         """Give the lowest free program descriptor to host descriptor h."""
@@ -376,10 +506,17 @@ class Machine:
                               (0x800, os.O_EXCL), (0x4, os.O_NONBLOCK), (0x10, os.O_NOCTTY)):
                 if f & bit:
                     flags |= host
-            return self.new_fd(os.open(self.cstr(a[0]), flags, a[2] & 0o7777))
+            path = self.cstr(a[0])
+            if path == FAKE_TTY:
+                n = self.new_fd(os.open(os.devnull, os.O_RDWR))
+                self.fake_ttys[n] = [FAKE_TERMIOS(self.end), os.getpid(),
+                                     struct.pack(self.end + "4H", 24, 80, 0, 0)]
+                return n
+            return self.new_fd(os.open(path, flags, a[2] & 0o7777))
         if num == 6:  # close
             h = self.fd(a[0])
             del self.fds[a[0]]
+            self.fake_ttys.pop(a[0], None)
             if h > 2:
                 os.close(h)
             return 0
@@ -399,9 +536,49 @@ class Machine:
                 raise OSError(errno.EACCES, "access")
             return 0
         if num == 37:  # kill
-            if a[0] == os.getpid():
-                raise Exit(128 + a[1])
-            raise OSError(errno.EPERM, "kill")
+            if a[0] not in (0, os.getpid()):
+                raise OSError(errno.EPERM, "kill")
+            if not 0 <= a[1] < 32:
+                raise OSError(errno.EINVAL, "kill")
+            if a[1]:
+                self.post_signal(a[1])
+            return 0
+        if num == 52:  # sigpending
+            return self.sigpending & self.sigmask
+        if num == 103:  # sigreturn: the argument is on the user stack
+            if self.m68k:
+                self.sigreturn(self.word(uc.reg_read(M.UC_M68K_REG_A7) + 4))
+            self.sigreturn(a[0])
+        if num == 108:  # sigvec
+            sig = a[0]
+            if not 0 < sig < 32 or sig in (9, 17):
+                raise OSError(errno.EINVAL, "sigvec")
+            old = self.sigvecs[sig]
+            if a[1]:
+                self.sigvecs[sig] = struct.unpack(self.end + "3I", uc.mem_read(a[1], 12))
+            if a[2]:
+                uc.mem_write(a[2], struct.pack(self.end + "3I", *old))
+            return 0
+        if num == 109:  # sigblock
+            old = self.sigmask
+            self.sigmask |= a[0] & ~SIG_CANTMASK
+            return old
+        if num == 110:  # sigsetmask
+            old = self.sigmask
+            self.sigmask = a[0] & ~SIG_CANTMASK
+            return old
+        if num == 111:  # sigpause: wait for a signal with the mask a[0]
+            old = self.sigmask
+            self.sigmask = a[0] & ~SIG_CANTMASK
+            if not self.sigpending & ~self.sigmask:
+                print("nextstep-run: sigpause would wait forever", file=sys.stderr)
+                raise Exit(134)
+            self.pause_mask = old
+            raise OSError(errno.EINTR, "sigpause")
+        if num == 112:  # sigstack
+            if a[1]:
+                uc.mem_write(a[1], bytes(8))
+            return 0
         if num in (38, 40, 62):  # stat, lstat, fstat
             if num == 38:
                 st = os.stat(self.cstr(a[0]))
@@ -412,11 +589,16 @@ class Machine:
             uc.mem_write(a[1], self.stat_bytes(st))
             return 0
         if num == 54:  # ioctl
+            if a[0] in self.fake_ttys:
+                return self.fake_tty_ioctl(self.fake_ttys[a[0]], a[1], a[2])
             if a[1] == 0x40067408:  # TIOCGETP
                 if not os.isatty(self.fd(a[0])):
                     raise OSError(errno.ENOTTY, "ioctl")
                 uc.mem_write(a[2], bytes(6))
                 return 0
+            if (a[1] >> 8) & 0xFF == ord("t"):
+                self.fd(a[0])
+                raise OSError(errno.ENOTTY, "ioctl")
             raise OSError(errno.EINVAL, "ioctl")
         if num == 116:  # gettimeofday
             t = time.time()

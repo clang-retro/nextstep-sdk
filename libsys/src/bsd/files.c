@@ -307,3 +307,44 @@ unmount(const char *dir)
 {
     return (int)NX1(NX_SYS_unmount, dir);
 }
+
+/* Lock, unlock or test (cmd F_LOCK, F_TLOCK, F_ULOCK, F_TEST) len bytes
+ * of fd from the current position. A length of 0 is to the end of the
+ * file and past it. */
+int
+lockf(int fd, int cmd, off_t len)
+{
+    struct flock fl;
+
+    fl.l_whence = SEEK_CUR;
+    fl.l_start = len < 0 ? len : 0;
+    fl.l_len = len < 0 ? -len : len;
+    fl.l_pid = 0;
+    switch (cmd) {
+    case F_ULOCK:
+        fl.l_type = F_UNLCK;
+        return fcntl(fd, F_SETLK, &fl);
+    case F_LOCK:
+        fl.l_type = F_WRLCK;
+        return fcntl(fd, F_SETLKW, &fl);
+    case F_TLOCK:
+        fl.l_type = F_WRLCK;
+        if (fcntl(fd, F_SETLK, &fl) < 0) {
+            if (errno == EAGAIN)
+                errno = EACCES;
+            return -1;
+        }
+        return 0;
+    case F_TEST:
+        fl.l_type = F_WRLCK;
+        if (fcntl(fd, F_GETLK, &fl) < 0)
+            return -1;
+        if (fl.l_type == F_UNLCK || fl.l_pid == getpid())
+            return 0;
+        errno = EACCES;
+        return -1;
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+}

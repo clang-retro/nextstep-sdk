@@ -81,6 +81,10 @@ for arch in "$@"; do
     "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror \
       -fobjc-runtime=macosx-fragile-10.0 -c "$here/libsys/src/$src" -o "$obj"
   done
+  # libsys gives signal, raise and sigprocmask with the kernel signals.
+  # Remove picolibc's emulation of them.
+  "$BIN/llvm-ar" d "$root/usr/lib/libc.a" libos_fallback_signal.c.o \
+    libos_fallback_raise.c.o libos_fallback_sigprocmask.c.o
   "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
   # A name that both picolibc and libsys define would stop the link.
   dups=$("$BIN/llvm-nm" -g --defined-only "$root/usr/lib/libc.a" 2>/dev/null |
