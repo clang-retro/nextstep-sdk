@@ -1,0 +1,148 @@
+/* SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception */
+/* Copyright (c) 2026 clang-retro contributors */
+/*
+ * Checks the Mach part of libsys: the traps, the kernel calls (MIG
+ * messages), mach_init and the error messages. Prints one line per
+ * failure and a summary.
+ */
+#include <mach/mach.h>
+#include <mach/mach_exception.h>
+#include <stdio.h>
+#include <string.h>
+
+static int failures, checks;
+#define CHECK(c)                                                   \
+    do {                                                           \
+        ++checks;                                                  \
+        if (!(c)) {                                                \
+            ++failures;                                            \
+            printf("FAIL line %d: %s\n", __LINE__, #c);            \
+        }                                                          \
+    } while (0)
+
+/* Checks the traps and the values that mach_init sets. */
+static void
+test_traps(void)
+{
+    CHECK(task_self_ != PORT_NULL);
+    CHECK(task_self() == task_self_);
+    CHECK(thread_self() != PORT_NULL);
+    CHECK(host_self() != PORT_NULL);
+    CHECK(mig_get_reply_port() != PORT_NULL);
+    CHECK(vm_page_size == 4096 || vm_page_size == 8192);
+    CHECK(round_page(1) == vm_page_size);
+    CHECK(trunc_page(vm_page_size + 1) == vm_page_size);
+    CHECK(bootstrap_port != PORT_NULL);
+    CHECK(swtch_pri(0) == 0 || swtch_pri(0) == 1);
+}
+
+/* Checks the virtual memory calls. */
+static void
+test_vm(void)
+{
+    vm_address_t a = 0, b = 0;
+    pointer_t data = 0;
+    unsigned int count = 0;
+    vm_statistics_data_t st;
+    char *p;
+
+    CHECK(vm_allocate(task_self(), &a, 3 * vm_page_size, TRUE) == KERN_SUCCESS);
+    CHECK(a != 0 && a % vm_page_size == 0);
+    p = (char *)a;
+    strcpy(p, "hello mach");
+    CHECK(vm_read(task_self(), a, 11, &data, &count) == KERN_SUCCESS);
+    CHECK(count == 11 && data != 0 && strcmp((char *)data, "hello mach") == 0);
+    CHECK(vm_allocate(task_self(), &b, vm_page_size, TRUE) == KERN_SUCCESS);
+    CHECK(vm_write(task_self(), b, (pointer_t) "written", 8) == KERN_SUCCESS);
+    CHECK(strcmp((char *)b, "written") == 0);
+    CHECK(vm_copy(task_self(), a, 11, b + 100) == KERN_SUCCESS);
+    CHECK(strcmp((char *)b + 100, "hello mach") == 0);
+    CHECK(vm_protect(task_self(), b, vm_page_size, FALSE, VM_PROT_READ) == KERN_SUCCESS);
+    CHECK(vm_deallocate(task_self(), a, 3 * vm_page_size) == KERN_SUCCESS);
+    CHECK(vm_deallocate(task_self(), data, count) == KERN_SUCCESS);
+    CHECK(vm_deallocate(task_self(), 0x7000, 16) == KERN_INVALID_ADDRESS);
+    CHECK(vm_statistics(task_self(), &st) == KERN_SUCCESS);
+    CHECK(st.pagesize == (long)vm_page_size);
+}
+
+/* Checks the port, task, thread and host calls. */
+static void
+test_ports(void)
+{
+    port_name_t port = PORT_NULL;
+    port_type_t type = 0;
+    task_basic_info_data_t tinfo;
+    host_basic_info_data_t hinfo;
+    unsigned int count;
+    thread_array_t threads = 0;
+    kernel_version_t version;
+    int pid = 0;
+    static int state[4] = {1, 2, 3, 4};
+    int back[8];
+
+    CHECK(port_allocate(task_self(), &port) == KERN_SUCCESS);
+    CHECK(port != PORT_NULL);
+    CHECK(port_type(task_self(), port, &type) == KERN_SUCCESS);
+    CHECK(type == PORT_TYPE_RECEIVE_OWN);
+    CHECK(port_deallocate(task_self(), port) == KERN_SUCCESS);
+    CHECK(port_type(task_self(), port, &type) == KERN_INVALID_NAME);
+    CHECK(port_insert_receive(task_self(), task_self(), 500) == KERN_SUCCESS);
+    CHECK(unix_pid(task_self(), &pid) == KERN_SUCCESS && pid != 0);
+
+    count = TASK_BASIC_INFO_COUNT;
+    CHECK(task_info(task_self(), TASK_BASIC_INFO, (task_info_t)&tinfo, &count) ==
+          KERN_SUCCESS);
+    CHECK(count == TASK_BASIC_INFO_COUNT && tinfo.virtual_size != 0);
+    count = 2;
+    CHECK(task_info(task_self(), TASK_BASIC_INFO, (task_info_t)&tinfo, &count) ==
+          MIG_ARRAY_TOO_LARGE);
+
+    CHECK(task_threads(task_self(), &threads, &count) == KERN_SUCCESS);
+    CHECK(count == 1 && threads && threads[0] == thread_self());
+
+    CHECK(thread_set_state(thread_self(), 1, state, 4) == KERN_SUCCESS);
+    count = 8;
+    CHECK(thread_get_state(thread_self(), 1, back, &count) == KERN_SUCCESS);
+    CHECK(count == 4 && back[0] == 1 && back[3] == 4);
+
+    count = HOST_BASIC_INFO_COUNT;
+    CHECK(host_info(host_self(), HOST_BASIC_INFO, (host_info_t)&hinfo, &count) ==
+          KERN_SUCCESS);
+#ifdef __m68k__
+    CHECK(hinfo.cpu_type == CPU_TYPE_MC680x0);
+#else
+    CHECK(hinfo.cpu_type == CPU_TYPE_I386);
+#endif
+    CHECK(host_kernel_version(host_self(), version) == KERN_SUCCESS);
+    CHECK(strncmp(version, "nextstep-run", 12) == 0);
+    CHECK(processor_set_max_priority(1, 10, TRUE) == KERN_SUCCESS);
+    CHECK(task_suspend(task_self()) == MIG_BAD_ID);
+}
+
+/* Checks the error messages. */
+static void
+test_errors(void)
+{
+    char *cpu, *sub;
+
+    CHECK(strcmp(mach_error_string(KERN_SUCCESS), "success") == 0);
+    CHECK(strcmp(mach_error_string(KERN_INVALID_ADDRESS), "invalid address") == 0);
+    CHECK(strcmp(mach_error_string(RCV_TIMED_OUT), "receive: timed out") == 0);
+    CHECK(strcmp(mach_error_string(MIG_ARRAY_TOO_LARGE), "MIG: array too large") == 0);
+    CHECK(strcmp(mach_errormsg(-9999), "unknown error code") == 0);
+    CHECK(strcmp(mach_exception_string(EXC_BAD_ACCESS), "bad access") == 0);
+    slot_name(CPU_TYPE_MC680x0, 2, &cpu, &sub);
+    CHECK(strcmp(cpu, "MC680x0") == 0 && strcmp(sub, "MC68040") == 0);
+}
+
+/* Runs the checks and prints the summary. */
+int
+main(void)
+{
+    test_traps();
+    test_vm();
+    test_ports();
+    test_errors();
+    printf("machtest: %d of %d checks passed\n", checks - failures, checks);
+    return failures != 0;
+}

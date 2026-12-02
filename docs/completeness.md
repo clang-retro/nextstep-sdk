@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 18%** (604 of 3433 symbols). The value is the same for
+**Completeness: 21%** (735 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -55,11 +55,11 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
 | `dpsclient` | 976 | 0 | 0% |
-| `bsd` | 572 | 298 | 52% |
+| `bsd` | 572 | 299 | 52% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
-| `mach` | 159 | 0 | 0% |
+| `mach` | 159 | 129 | 81% |
 | `objc` | 119 | 44 | 37% |
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
@@ -68,7 +68,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `mach-o` | 61 | 28 | 46% |
 | `drivers` | 42 | 0 | 0% |
 | `db` | 39 | 0 | 0% |
-| `kernserv` | 35 | 2 | 6% |
+| `kernserv` | 35 | 3 | 9% |
 | `indexing` | 28 | 0 | 0% |
 | `streams` | 25 | 24 | 96% |
 | `btree` | 24 | 16 | 67% |
@@ -86,7 +86,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **604** | **18%** |
+| **Total** | **3433** | **735** | **21%** |
 
 These are the gaps:
 
@@ -104,6 +104,11 @@ These are the gaps:
 - `mach-o`: libsys supplies the byte swap functions, the architecture
   table, `getsect*`, `getsegbyname` and `nlist`. It does not supply the
   run-time loader (`rld_*`).
+- `mach`: libsys supplies the Mach traps, `msg_send`, `msg_receive`,
+  `msg_rpc`, the kernel calls of the `mach` and `mach_host`
+  interfaces, `mach_init`, the MIG support functions and the error
+  messages. It does not supply the C threads (`cthread_*`, `mutex_*`,
+  `condition_*`) and the exception server (`exc_server`).
 - `streams`: libsys supplies all the stream functions except
   `NXOpenPort`, which needs Mach messages.
 - `btree`: libsys supplies the comparators except
@@ -112,7 +117,7 @@ These are the gaps:
   classes.
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
   libraries (AppKit, Display PostScript, Foundation and the other
-  kits), or the Mach calls. The SDK does not supply them. Refer to the
+  kits). The SDK does not supply them. Refer to the
   known limits in [nextstep.md](nextstep.md).
 
 ## Measure again

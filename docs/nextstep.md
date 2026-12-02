@@ -118,6 +118,13 @@ The programs ran correctly on these systems in the Previous emulator:
     arguments are on the stack.
   - If the call fails, the kernel sets the carry flag and puts the error
     number in `d0` or `eax`.
+- libsys calls the Mach traps directly:
+  - On the 68k: `trap #3`. The trap number is in `d0`. The arguments are
+    in `d1` to `d7`.
+  - On the i386: `lcall $0x33,$0`. The negative trap number is in `eax`.
+    The arguments are on the stack.
+  - The trap returns its result in `d0` or `eax`. Refer to
+    [libsys.md](libsys.md).
 - The heap is an 8 MB static area, because the NeXTSTEP kernel does not
   support `brk`.
 
@@ -134,8 +141,10 @@ Do this step:
     CC=.../bin/clang SYSROOT_DIR=OUT tests/run-tests.sh [TESTOUT]
 
 The script compiles `examples/hello.c`, `examples/abitest.c` and
-`examples/systest.c` and `examples/kittest.c` for each processor and runs them in `tools/nextstep-run.py`. This tool emulates the
-CPU with unicorn and does the system calls on the host. Set
+`examples/systest.c`, `examples/kittest.c` and `examples/machtest.c` for each processor and runs them in `tools/nextstep-run.py`. This tool emulates the
+CPU with unicorn and does the system calls on the host.
+`tools/nextstep_mach.py` does the Mach traps and some Mach kernel calls.
+It examines the format of each request message. Set
 `NEXTSTEP_RUN_TRACE=1` to show each system call.
 
 ## Run the tests on a real NeXTSTEP system
@@ -209,8 +218,9 @@ Do not put files from NeXT media in this repository.
   `double` values in `d0` and `d1`. NeXT's gcc returns them in `fp0`.
   Thus you cannot mix floating-point functions with code from NeXT's
   compiler.
-- The C library uses only the BSD system calls. It does not use Mach
-  calls. Signal handlers do not get signals from the kernel. Refer to
-  the limits in [libsys.md](libsys.md).
+- Signal handlers do not get signals from the kernel. The C threads
+  are not available. Refer to the limits in [libsys.md](libsys.md).
+- The Mach calls were tested only in `nextstep-run.py`, not on a real
+  NeXTSTEP system.
 - SPARC and HP-PA are not supported. LLVM has no HP-PA back end.
 - The i386 programs were not tested on a real NeXTSTEP system.

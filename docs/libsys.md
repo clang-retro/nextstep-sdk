@@ -31,6 +31,10 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Streams | `src/streams/` | `NXOpenFile`, `NXOpenMemory`, `NXMapFile`, `NXSaveToFile`, `NXGetMemoryBuffer`, `NXCloseMemory`, `NXGetStreamOnSection`, `NXFlush`, `NXSeek`, `NXTell`, `NXUngetc`, `NXClose`, `NXPrintf`, `NXVPrintf`, `NXScanf`, `NXVScanf`, `NXRegisterPrintfProc` |
 | Mach-O | `src/macho/` | the `swap_` functions, `NXGetAllArchInfos`, `NXGetLocalArchInfo`, `NXGetArchInfoFromName`, `NXGetArchInfoFromCpuType`, `NXFindBestFatArch`, `NXCombineCpuSubtypes`, `getsectbyname`, `getsectdata`, `getsegbyname`, `getmachheaders`, `nlist` |
 | Btree comparators | `src/btree/compare.c` | `IXCompareStrings`, `IXCompareMonocaseStrings`, `IXCompareBytes` and the comparators for numbers |
+| Mach traps | `src/mach/traps.S` | `task_self`, `thread_self`, `thread_reply`, `task_notify`, `mach_task_self`, `mach_thread_self`, `mach_host_self`, `mach_reply_port`, `host_self`, `host_priv_self`, `device_master_self`, `task_by_pid`, `init_process`, `map_fd`, `mach_swapon`, `kern_timestamp`, `swtch`, `swtch_pri`, `thread_switch`, `msg_send_trap`, `msg_receive_trap`, `msg_rpc_trap`, `mach_msg_trap` |
+| Mach messages | `src/mach/msg.c` | `msg_send`, `msg_receive`, `msg_rpc` |
+| Mach kernel calls | `src/mach/mach_user.c`, `src/mach/host_user.c` | the `task_`, `thread_`, `vm_` and `port_` calls, `unix_pid`, `task_by_unix_pid`, `netipc_listen`, `netipc_ignore`, the `xxx_` calls, and the `host_`, `processor_` and `processor_set_` calls |
+| Mach support | `src/mach/init.c`, `src/mach/mig.c`, `src/mach/error.c` | `mach_init`, `task_self_`, `bootstrap_port`, `name_server_port`, `vm_page_size`, `slot_name`, the `mig_` functions, `mach_error_string`, `mach_error`, `mach_errormsg`, `mach_exception_string`, `mach_exception`, `mach_NeXT_exception_string`, `mach_NeXT_exception` |
 
 The headers in `libsys/include` go into the sysroot after the picolibc
 headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
@@ -38,8 +42,9 @@ headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
 `sys/utsname.h`, `fstab.h`, `ttyent.h`, `mntent.h`, `objc/objc.h`,
 `objc/zone.h`, `objc/error.h`, `objc/hashtable.h`, `streams/streams.h`,
 `streams/streamsimpl.h`, `architecture/byte_order.h`, `mach/machine.h`,
-the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers
-and `btree/protocols.h`.
+the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers,
+`btree/protocols.h`, and `mach/mach.h` with the other `mach` headers of
+the kernel interface.
 
 ## How the system calls work
 
@@ -48,6 +53,36 @@ and `btree/protocols.h`.
 results: `getpid`, `getuid`, `getgid`, `pipe` and `fork`. For these
 calls, libsys uses `__nx_syscall2` (`src/syscall2.S`). It returns the
 second result from `d1` on the 68k, or from `edx` on the i386.
+
+## How the Mach calls work
+
+The Mach traps go directly to the kernel. Refer to
+[nextstep.md](nextstep.md) for the registers.
+
+The other Mach kernel calls are messages to the kernel. Each call sends
+a request with `msg_rpc` and waits for the reply. The message format is
+the format of Mach 2.5:
+
+- The header (`msg_header_t`, 24 bytes). `msg_type` is `MSG_TYPE_RPC`.
+  The remote port is the first argument of the call (the task, thread,
+  host or processor). The local port is the reply port.
+- For each other argument: a type descriptor and the data. A value or a
+  structure has a short descriptor (`msg_type_t`). An array of variable
+  size has a long descriptor (`msg_type_long_t`). Memory that is not in
+  the message (for example the data of `vm_write`) has a long descriptor
+  and a pointer.
+- `msg_simple` is 0 if the request has a port or memory that is not in
+  the message.
+- The reply has the message id of the request plus 100, the return
+  code, and then the results in the same format.
+
+`src/mach/mig.h` is a small engine that makes these messages. The
+message ids and the argument types are those of the Mach 2.5 interface
+(`mach` 2000 to 2103, `mach_host` 2600 to 2629).
+
+`mach_init` runs before `main` in a program that uses `task_self_` or a
+Mach call. It gets the port of the task, the bootstrap port and the page
+size.
 
 ## Differences between picolibc and the kernel
 
@@ -87,7 +122,12 @@ values for each call:
   block reads it.
 - `NXMapFile` reads the file into memory. It does not map the file
   with `map_fd`.
-- `NXOpenPort` is not available, because it needs Mach messages.
+- `NXOpenPort` is not available.
+- The program has one reply port for Mach calls. The C threads are not
+  available.
+- The Mach calls were tested only in `nextstep-run.py`, which knows some
+  of the calls and examines the format of each request. They were not
+  tested on a real NeXTSTEP system.
 - `malloc_error` and `malloc_debug` keep their values, but picolibc's
   `malloc` does not use them.
 
@@ -97,5 +137,7 @@ values for each call:
 pipes, directories, `getcwd`, internet addresses, the host data base,
 `sigsetjmp` and the C library additions. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
-functions and the btree comparators. `tests/run-tests.sh` runs the two
-programs in `nextstep-run.py` for the 68k and the i386.
+functions and the btree comparators. `examples/machtest.c` examines the
+Mach traps, the virtual memory, port, task, thread and host calls, and
+the error messages. `tests/run-tests.sh` runs the three programs in
+`nextstep-run.py` for the 68k and the i386.

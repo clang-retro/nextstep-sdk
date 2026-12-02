@@ -6,7 +6,8 @@ host, for tests.
 The CPU is emulated with Unicorn. The program's 4.3BSD system calls (trap
 #4 on the 68k, lcall $0x2b,$0 on the i386) are done by this script with the
 host's own calls. Only the calls that the SDK's C library makes are
-known. NeXT's shared libraries and Mach calls are not.
+known. The Mach traps (trap #3, lcall $0x33,$0) and some Mach kernel calls
+are done by nextstep_mach.py. NeXT's shared libraries are not known.
 
 Usage: nextstep-run.py PROGRAM [ARG...]
 The exit status is the program's.
@@ -19,6 +20,7 @@ import sys
 import time
 
 import unicorn
+import nextstep_mach
 from unicorn import m68k_const as M
 from unicorn import x86_const as X
 
@@ -32,6 +34,8 @@ LC_UNIXTHREAD = 5
 PAGE = 0x1000
 # lcall $0x2b,$0: the i386 BSD system call.
 LCALL = bytes([0x9A, 0, 0, 0, 0, 0x2B, 0])
+# lcall $0x33,$0: the i386 Mach trap.
+LCALL_MACH = bytes([0x9A, 0, 0, 0, 0, 0x33, 0])
 TRACE = bool(os.environ.get("NEXTSTEP_RUN_TRACE"))
 STACK_TOP = 0x04000000
 STACK_SIZE = 0x00100000
@@ -87,6 +91,7 @@ class Machine:
         self.load(ncmds)
         self.setup_stack([path] + argv)
         self.fds = {0: 0, 1: 1, 2: 2}
+        self.mach = nextstep_mach.Mach(self)
         self.uc.hook_add(unicorn.UC_HOOK_INTR, self.on_interrupt)
         if not self.m68k:
             # Unicorn does not always raise an exception for the far call
@@ -111,10 +116,11 @@ class Machine:
                     self.uc.mem_map(start, stop - start)
                     data = self.image[fileoff:fileoff + filesize]
                     self.uc.mem_write(vmaddr, data)
-                    i = data.find(LCALL)
-                    while i >= 0:
-                        self.lcalls.append(vmaddr + i)
-                        i = data.find(LCALL, i + 1)
+                    for pattern in (LCALL, LCALL_MACH):
+                        i = data.find(pattern)
+                        while i >= 0:
+                            self.lcalls.append(vmaddr + i)
+                            i = data.find(pattern, i + 1)
             elif cmd == LC_UNIXTHREAD:
                 state = off + 16
                 if self.m68k:
@@ -182,11 +188,51 @@ class Machine:
             addr += 64
 
     def on_lcall(self, uc, addr, size, _):
-        """Do the i386 system call (lcall $0x2b,$0) at addr."""
+        """Do the i386 system call (lcall $0x2b,$0) or Mach trap
+        (lcall $0x33,$0) at addr."""
+        if bytes(uc.mem_read(addr, 7)) == LCALL_MACH:
+            sp = uc.reg_read(X.UC_X86_REG_ESP)
+            num = -uc.reg_read(X.UC_X86_REG_EAX) & 0xFFFFFFFF
+            if num > 0x7FFFFFFF:
+                num -= 1 << 32
+            args = [self.word(sp + 4 + 4 * i) for i in range(7)]
+            result = self.mach_trap(abs(num), args)
+            if result is not None:
+                uc.reg_write(X.UC_X86_REG_EAX, result & 0xFFFFFFFF)
+                uc.reg_write(X.UC_X86_REG_EIP, addr + 7)
+            return
         self.on_interrupt(uc, 13, None)
+
+    def mach_trap(self, num, args):
+        """Do Mach trap num; return its result, or None if the program
+        must stop."""
+        if TRACE:
+            print(f"nextstep-run: Mach trap {num} {[hex(x) for x in args]}", file=sys.stderr)
+        try:
+            return self.mach.trap(num, args)
+        except nextstep_mach.MachError as e:
+            print(f"nextstep-run: {e}", file=sys.stderr)
+            self.status = 134
+            self.uc.emu_stop()
+            return None
 
     def on_interrupt(self, uc, intno, _):
         """Do a system call, or stop on any other exception."""
+        if self.m68k and intno == 35:  # trap #3: a Mach trap
+            num = uc.reg_read(M.UC_M68K_REG_D0)
+            if num > 0x7FFFFFFF:
+                num = (1 << 32) - num
+            args = [uc.reg_read(r) for r in (M.UC_M68K_REG_D1, M.UC_M68K_REG_D2,
+                                              M.UC_M68K_REG_D3, M.UC_M68K_REG_D4,
+                                              M.UC_M68K_REG_D5, M.UC_M68K_REG_D6,
+                                              M.UC_M68K_REG_D7)]
+            result = self.mach_trap(num, args)
+            if result is not None:
+                pc = uc.reg_read(M.UC_M68K_REG_PC)
+                if bytes(uc.mem_read(pc, 2)) == b"\x4e\x43":
+                    uc.reg_write(M.UC_M68K_REG_PC, pc + 2)
+                uc.reg_write(M.UC_M68K_REG_D0, result & 0xFFFFFFFF)
+            return
         if self.m68k:
             if intno != 36:  # trap #4
                 pc = uc.reg_read(M.UC_M68K_REG_PC)
