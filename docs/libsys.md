@@ -25,6 +25,10 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Remote shell | `src/bsd/rcmd.c` | `rcmd`, `rexec`, `rresvport`, `ruserok` |
 | Resolver | `src/bsd/resolv.c` | `res_init`, `res_mkquery`, `res_send`, `res_query`, `res_search`, `dn_comp`, `dn_expand`, `dn_skipname`, `p_cdname`, `p_rr`, `p_type`, `p_class`, `_res`, `_getshort`, `_getlong`, `putshort`, `putlong` |
 | Encryption | `src/bsd/crypt.c` | `crypt`, `setkey`, `encrypt`, `ecb_crypt`, `cbc_crypt`, `des_setparity` |
+| RPC messages and authentication | `src/rpc/rpc_prot.c`, `src/rpc/auth.c` | `xdr_callmsg`, `xdr_callhdr`, `xdr_replymsg`, `xdr_opaque_auth`, `xdr_des_block`, `xdr_authunix_parms`, `_seterr_reply`, `authnone_create`, `authunix_create`, `authunix_create_default`, `_authenticate`, `_null_auth`, `rpc_createerr`, `svc_fdset` |
+| RPC clients | `src/rpc/udp.c`, `src/rpc/tcp.c`, `src/rpc/raw.c`, `src/rpc/clnt_misc.c` | `clnt_create`, `clntudp_create`, `clntudp_bufcreate`, `clnttcp_create`, `clntraw_create`, `clnt_sperrno`, `clnt_perrno`, `clnt_sperror`, `clnt_perror`, `clnt_spcreateerror`, `clnt_pcreateerror`, `clnt_syslog` |
+| RPC servers | `src/rpc/svc.c`, `src/rpc/udp.c`, `src/rpc/tcp.c`, `src/rpc/raw.c` | `svc_register`, `svc_unregister`, `xprt_register`, `xprt_unregister`, `svc_sendreply`, the `svcerr_` functions, `svc_getreq`, `svc_getreqset`, `svc_run`, `svcudp_create`, `svcudp_bufcreate`, `svctcp_create`, `svcfd_create`, `svcraw_create` |
+| Port mapper | `src/rpc/pmap.c`, `src/rpc/rpc_prot.c` | `pmap_set`, `pmap_unset`, `pmap_getport`, `pmap_getmaps`, `pmap_rmtcall`, `clnt_broadcast`, `xdr_pmap`, `xdr_pmaplist`, `xdr_rmtcall_args`, `xdr_rmtcallres` |
 | System log | `src/bsd/syslog.c` | `openlog`, `syslog`, `vsyslog`, `closelog`, `setlogmask` |
 | Directories | `src/bsd/dirent.c`, `src/bsd/getcwd.c` | `opendir`, `fdopendir`, `readdir`, `closedir`, `rewinddir`, `telldir`, `seekdir`, `dirfd`, `scandir`, `alphasort`, `getcwd`, `getwd` |
 | System files | `src/bsd/etcfiles.c` | `getusershell` (`/etc/shells`), `getttyent` (`/etc/ttys`), `getfsent` (`/etc/fstab`) and their related functions |
@@ -61,7 +65,10 @@ the kernel interface, and the Objective-C headers `objc/objc-runtime.h`,
 `objc/objc-class.h`, `objc/Object.h`, `objc/Protocol.h`, `objc/List.h`,
 `objc/Storage.h`, `objc/HashTable.h`, `objc/NXStringTable.h`,
 `objc/StreamTable.h`, `objc/NXBundle.h` and `objc/typedstream.h`,
-`resolv.h`, `arpa/nameser.h` and `des_crypt.h`.
+`resolv.h`, `arpa/nameser.h`, `des_crypt.h`, and the RPC headers `rpc/rpc.h`,
+`rpc/auth.h`, `rpc/auth_unix.h`, `rpc/clnt.h`, `rpc/rpc_msg.h`, `rpc/svc.h`,
+`rpc/svc_auth.h`, `rpc/pmap_prot.h`, `rpc/pmap_clnt.h` and `rpc/pmap_rmt.h`.
+The XDR functions (`rpc/xdr.h` and `rpc/types.h`) come from picolibc.
 
 ## How the system calls work
 
@@ -240,6 +247,14 @@ values for each call:
 - `nextstep-run.py` has no socket calls. Thus `rcmd`, `rexec`,
   `rresvport`, `ruserok` and `res_send` were not tested. `dn_comp`,
   `dn_expand` and `res_mkquery` were tested.
+- The RPC library has the authentication `AUTH_NONE` and `AUTH_UNIX`.
+  It does not have `AUTH_DES`. The server accepts `AUTH_NONE` and
+  `AUTH_UNIX`, and rejects the other credentials. The UDP server keeps
+  no cache of replies.
+- `nextstep-run.py` has no socket calls. Thus the UDP and TCP
+  transports, the port mapper calls and `clnt_broadcast` were not
+  tested. The raw transports and the XDR functions of the messages were
+  tested. `clnt_broadcast` sends only to `INADDR_BROADCAST`.
 - `crypt`, `ecb_crypt` and `cbc_crypt` use DES in software. They are
   slow. `ecb_crypt` and `cbc_crypt` return `DESERR_NOHWDEVICE` if you
   ask for `DES_HW`, because there is no DES hardware. The SDK does not
@@ -293,7 +308,9 @@ values for each call:
 pipes, directories, `getcwd`, internet addresses, the host data base,
 `sigsetjmp`, the signals, the terminal calls, the state of `random`,
 `crypt` and DES (with the test values of FIPS 81), the resolver
-messages and the C library additions. `examples/kittest.c` examines
+messages and the C library additions. `examples/rpctest.c` examines
+the RPC messages, `AUTH_UNIX`, the port mapper data, the error messages
+and calls through the raw transports. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
@@ -304,5 +321,5 @@ strings. `nextstep-run.py` runs
 the threads one at a time. It delivers the signals that a program sends
 to itself, and gives an emulated terminal for the path
 `/dev/nextstep-run-tty`. It changes to the next thread at each
-`swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the four programs in
+`swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the five programs in
 `nextstep-run.py` for the 68k and the i386.
