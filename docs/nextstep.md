@@ -78,6 +78,21 @@ Example:
 clang runs `ld_classic -arch m68k -static -e start`. The linker gets
 `crt0.o`, your objects, `-lc`, the builtins and `-lc` again.
 
+### Objective-C
+
+To compile Objective-C (`.m` files), add
+`-fobjc-runtime=macosx-fragile-10.0`. This option selects the NeXT run
+time, which libsys supplies. Without it, clang selects the GNU run time
+and stops with an error.
+
+    clang --target=m68k-next-nextstep3 -fobjc-runtime=macosx-fragile-10.0 -O2 prog.m -o prog
+
+The root class is `Object` (`objc/Object.h`). clang shows a warning
+when a method reads `isa` directly. Use `[self class]`, or add
+`-Wno-deprecated-objc-isa-usage`.
+
+### NeXTSTEP 0.8
+
 For NeXTSTEP 0.8, add `-Wl,-no_pagezero`. The 0.8 kernel does not run a
 program that has a `__PAGEZERO` segment (the shell shows "syntax error"
 because the kernel does not accept the file as a program). With this
@@ -209,8 +224,9 @@ Do not put files from NeXT media in this repository.
 ## Known limits
 
 - The SDK makes only static programs. It does not link against NeXT's
-  shared libraries (`libsys_s.B.shlib`). Thus AppKit, Foundation and
-  Objective-C are not available.
+  shared libraries (`libsys_s.B.shlib`). Thus AppKit and Foundation
+  are not available. The Objective-C run time and the common classes
+  are in libsys.
 - Unwind tables (`-funwind-tables`, `-fexceptions`) do not link, because
   ld_classic cannot read the `__eh_frame` section that LLVM makes. C++
   exceptions are thus not available.

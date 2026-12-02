@@ -37,6 +37,9 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Mach support | `src/mach/init.c`, `src/mach/mig.c`, `src/mach/error.c` | `mach_init`, `task_self_`, `bootstrap_port`, `name_server_port`, `vm_page_size`, `slot_name`, the `mig_` functions, `mach_error_string`, `mach_error`, `mach_errormsg`, `mach_exception_string`, `mach_exception`, `mach_NeXT_exception_string`, `mach_NeXT_exception` |
 | C threads | `src/mach/cthreads.c`, `src/mach/lock.S` | `cthread_init`, `cthread_fork`, `cthread_join`, `cthread_detach`, `cthread_exit`, `cthread_yield`, `cthread_abort`, `cthread_name`, `cthread_set_name`, `cthread_count`, `cthread_limit`, `cthread_set_limit`, `cthread_priority`, `cthread_max_priority`, `cthread_errno`, `cthread_set_errno_self`, `cthread_sp`, `cthread_stack_mask`, `ur_cthread_self`, `spin_lock`, `spin_unlock`, `mutex_try_lock`, `mutex_wait_lock`, `condition_wait`, `cond_signal`, `cond_broadcast`, and the macros of `mach/cthreads.h` |
 | Exception messages | `src/mach/exc.c`, `src/mach/exc_catch.c` | `exception_raise`, `exc_server`, a default `catch_exception_raise` |
+| Objective-C run time | `src/objc/runtime.c`, `src/objc/msg.S`, `src/objc/globals.c` | `objc_msgSend`, `objc_msgSend_stret`, `objc_msgSend_fpret`, `objc_msgSendSuper`, `objc_msgSendv`, `_objc_msgForward`, `objc_getClass` and the other `objc_` functions, the `class_`, `method_` and `sel_` functions, `NO`, `YES`, `nil` |
+| Root class and protocols | `src/objc/Object.m` | the classes `Object` and `Protocol`, the `object_` functions, `class_createInstance`, `class_createInstanceFromZone`, the hooks `_alloc`, `_copy`, `_realloc`, `_dealloc`, `_zoneAlloc`, `_zoneCopy`, `_zoneRealloc`, `_error` |
+| Common classes | `src/objc/List.m`, `src/objc/Storage.m`, `src/objc/HashTable.m`, `src/objc/NXStringTable.m` | the classes `List`, `Storage`, `HashTable` and `NXStringTable` |
 
 The headers in `libsys/include` go into the sysroot after the picolibc
 headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
@@ -45,8 +48,10 @@ headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
 `objc/zone.h`, `objc/error.h`, `objc/hashtable.h`, `streams/streams.h`,
 `streams/streamsimpl.h`, `architecture/byte_order.h`, `mach/machine.h`,
 the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers,
-`btree/protocols.h`, and `mach/mach.h` with the other `mach` headers of
-the kernel interface.
+`btree/protocols.h`, `mach/mach.h` with the other `mach` headers of
+the kernel interface, and the Objective-C headers `objc/objc-runtime.h`,
+`objc/objc-class.h`, `objc/Object.h`, `objc/Protocol.h`, `objc/List.h`,
+`objc/Storage.h`, `objc/HashTable.h` and `objc/NXStringTable.h`.
 
 ## How the system calls work
 
@@ -100,6 +105,38 @@ condition gives the processor to the other threads with `swtch_pri`.
 To use `exc_server`, write your own `catch_exception_raise`. The
 linker then uses your function and not the default one.
 
+## How the Objective-C run time works
+
+clang makes the NeXT (fragile) Objective-C format when you give
+`-fobjc-runtime=macosx-fragile-10.0`. The compiler puts the classes,
+the categories, the selector references and the class references in the
+`__OBJC` segment. Each module of `__module_info` points to a table of
+its classes and categories.
+
+A constructor in libsys loads the run time before `main`. It reads the
+`__OBJC` segment of the program and does these steps:
+
+1. It records each class and its metaclass by name, and connects each
+   class to its superclass.
+2. It changes each selector name to a unique string (`NXUniqueString`).
+   Two selectors with the same name are thus the same pointer.
+3. It adds the methods of each category to its class.
+4. It changes each class reference to the address of the class, and
+   sets the class of each protocol to `Protocol`.
+
+`objc_msgSend` finds the method in a cache of the class. If the method
+is not in the cache, it examines the method lists of the class and of
+its superclasses, and adds the method to the cache. Before the first
+message to a class, the run time sends `+initialize` to the class. If
+no method answers a message, the run time sends `forward::` to the
+receiver with the selector and the address of the arguments.
+
+On the 68k, a method that returns a structure gets the address of the
+result in `a1`. On the i386, the address is the first argument on the
+stack, and the program calls `objc_msgSend_stret`. A method that returns
+a `float` or a `double` on the i386 uses `objc_msgSend_fpret`. A message
+to `nil` returns 0.
+
 ## Differences between picolibc and the kernel
 
 picolibc and the NeXTSTEP kernel use different types. libsys changes the
@@ -150,6 +187,14 @@ values for each call:
 - The Mach calls were tested only in `nextstep-run.py`, which knows some
   of the calls and examines the format of each request. They were not
   tested on a real NeXTSTEP system.
+- The Objective-C run time reads only the `__OBJC` segment of the
+  program. `objc_loadModules` and `objc_unloadModules` do nothing,
+  because the SDK makes only static programs.
+- The run time is not safe for threads. `objc_setMultithreaded` does
+  nothing.
+- The typed streams (`NXOpenTypedStream`, `NXReadObject` and the other
+  archive functions), `NXBundle` and `StreamTable` are not available.
+  `Object` has `read:` and `write:`, but these methods do nothing.
 - `malloc_error` and `malloc_debug` keep their values, but picolibc's
   `malloc` does not use them.
 
@@ -161,7 +206,9 @@ pipes, directories, `getcwd`, internet addresses, the host data base,
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
-error messages, the C threads and `exc_server`. `nextstep-run.py` runs
+error messages, the C threads and `exc_server`. `examples/objctest.m`
+examines the Objective-C run time, `Object`, `Protocol` and the common
+classes. `nextstep-run.py` runs
 the threads one at a time. It changes to the next thread at each
-`swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the three programs in
+`swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the four programs in
 `nextstep-run.py` for the 68k and the i386.
