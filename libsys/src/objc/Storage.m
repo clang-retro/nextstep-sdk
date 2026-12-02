@@ -5,6 +5,7 @@
  * an Objective-C type string for one element (for archives).
  */
 #include <objc/Storage.h>
+#include <objc/error.h>
 #include <string.h>
 
 @implementation Storage
@@ -196,6 +197,36 @@
         return nil;
     numElements--;
     memmove([self nx_at:index], [self nx_at:index + 1], (numElements - index) * elementSize);
+    return self;
+}
+
+/* Write the description, the element size, the count and the elements to
+ * stream. */
+- write:(NXTypedStream *)stream
+{
+    [super write:stream];
+    NXWriteTypes(stream, "%ii", &description, &elementSize, &numElements);
+    if (numElements)
+        NXWriteArray(stream, description, (int)numElements, dataPtr);
+    return self;
+}
+
+/* Read the description, the element size, the count and the elements
+ * from stream. */
+- read:(NXTypedStream *)stream
+{
+    unsigned int n;
+
+    [super read:stream];
+    NXReadTypes(stream, "%ii", &description, &elementSize, &n);
+    dataPtr = NULL;
+    numElements = maxElements = 0;
+    if (n) {
+        if ([self nx_grow:n] == nil)
+            NX_RAISE(TYPEDSTREAM_INTERNAL_ERROR, stream, "no memory");
+        NXReadArray(stream, description, (int)n, dataPtr);
+        numElements = n;
+    }
     return self;
 }
 

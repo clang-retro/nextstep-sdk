@@ -6,7 +6,7 @@
 
 #include <objc/objc-runtime.h>
 
-typedef struct _NXTypedStream NXTypedStream;
+#include <objc/typedstream.h>
 @class Protocol;
 struct objc_method_description;
 

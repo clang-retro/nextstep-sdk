@@ -4,15 +4,20 @@
  * Checks the Objective-C run time of libsys: classes, inheritance,
  * messages to super, class methods, +initialize, categories, protocols,
  * forwarding, structure and floating-point results, the run-time
- * functions, and the classes List, Storage, HashTable and NXStringTable. Prints one line per
+ * functions, the classes List, Storage, HashTable and NXStringTable, and
+ * the typed streams, StreamTable, NXBundle and the localized strings. Prints one line per
  * failure and a summary.
  */
 #pragma clang diagnostic ignored "-Wdeprecated-objc-isa-usage"
 #include <objc/HashTable.h>
 #include <objc/List.h>
+#include <objc/NXBundle.h>
 #include <objc/NXStringTable.h>
 #include <objc/Protocol.h>
 #include <objc/Storage.h>
+#include <objc/StreamTable.h>
+#include <objc/error.h>
+#include <objc/typedstream.h>
 #include <stdio.h>
 #include <streams/streams.h>
 #include <string.h>
@@ -95,6 +100,22 @@ static int squares, initialized;
 {
     return side / 2.0;
 }
+
+/* Writes the side to a typed stream. */
+- write:(NXTypedStream *)stream
+{
+    [super write:stream];
+    NXWriteTypes(stream, "i", &side);
+    return self;
+}
+
+/* Reads the side from a typed stream. */
+- read:(NXTypedStream *)stream
+{
+    [super read:stream];
+    NXReadTypes(stream, "i", &side);
+    return self;
+}
 @end
 
 @interface Cube : Square
@@ -137,7 +158,7 @@ static int squares, initialized;
 
 @implementation Proxy
 /* Sends each unknown message to the target. */
-- forward:(SEL)sel:(marg_list)args
+- forward:(SEL)sel :(marg_list)args
 {
     last = sel;
     return [target performv:sel:args];
@@ -248,6 +269,208 @@ check_collections(void)
     [c free];
 }
 
+@interface Node : Object
+{
+@public
+    id next, back;
+    double weight;
+    struct point pos;
+    char *label;
+    SEL action;
+}
+@end
+
+@implementation Node
+/* Writes the node: next always, back only as a reference. */
+- write:(NXTypedStream *)stream
+{
+    [super write:stream];
+    NXWriteTypes(stream, "@d{point=iii}*:", &next, &weight, &pos, &label, &action);
+    NXWriteObjectReference(stream, back);
+    return self;
+}
+
+/* Reads the node. */
+- read:(NXTypedStream *)stream
+{
+    [super read:stream];
+    NXReadTypes(stream, "@d{point=iii}*:", &next, &weight, &pos, &label, &action);
+    back = NXReadObject(stream);
+    return self;
+}
+@end
+
+/* Checks the typed streams. */
+static void
+check_typedstreams(void)
+{
+    static const unsigned char be_header[] = {4, 11, 't', 'y', 'p', 'e', 'd', 's', 't', 'r', 'e',
+                                              'a', 'm', 0x81, 0x03, 0xa2};
+    static const unsigned char le_header[] = {4, 11, 's', 't', 'r', 'e', 'a', 'm', 't', 'y', 'p',
+                                              'e', 'd', 0x81, 0xa2, 0x03};
+    NXStream *m;
+    NXTypedStream *ts;
+    char *buf, *addr;
+    int len, max, i = 300, j = -5, k;
+    const short one = 1;
+    short sh;
+    float f = 2.5f;
+    double d;
+    List *l = [[List alloc] init], *l2;
+    Storage *st = [[Storage alloc] initCount:2 elementSize:sizeof(int) description:"i"], *st2;
+    HashTable *h = [[HashTable alloc] initKeyDesc:"%" valueDesc:"i"], *h2;
+    Node *a = [Node new], *b = [Node new], *c = [Node new], *r;
+    Square *sq;
+
+    /* The bytes of a stream: the header, the type string "i" and 300. */
+    m = NXOpenMemory(NULL, 0, NX_READWRITE);
+    ts = NXOpenTypedStream(m, NX_WRITEONLY);
+    NXWriteTypes(ts, "i", &i);
+    NXCloseTypedStream(ts);
+    NXGetMemoryBuffer(m, &addr, &len, &max);
+    CHECK(len == 16 + 3 + 3);
+    CHECK(memcmp(addr, *(const unsigned char *)&one ? le_header : be_header, 16) == 0);
+    CHECK((unsigned char)addr[16] == 0x84 && addr[17] == 1 && addr[18] == 'i');
+    CHECK((unsigned char)addr[19] == 0x81);
+    NXSeek(m, 0, NX_FROMSTART);
+    ts = NXOpenTypedStream(m, NX_READONLY);
+    CHECK(ts != NULL && NXSystemVersion(ts) == NXSYSTEMVERSION && !NXTypedStreamIsSwapped(ts));
+    NXReadTypes(ts, "i", &k);
+    CHECK(k == 300 && NXEndOfTypedStream(ts));
+    NXCloseTypedStream(ts);
+    NXCloseMemory(m, NX_FREEBUFFER);
+
+    /* Values of many types, and objects with references. */
+    [[st replaceElementAt:0 with:&i] replaceElementAt:1 with:&j];
+    [h insertKey:"one" value:(void *)1];
+    [h insertKey:"two" value:(void *)2];
+    a->next = b;
+    b->next = c;
+    c->next = nil;
+    c->back = b;
+    b->back = a;
+    a->back = [Node new]; /* not written: only a reference */
+    a->weight = 0.25;
+    b->weight = -7;
+    a->pos.x = 1;
+    a->pos.y = 70000;
+    a->pos.z = -3;
+    a->label = "first";
+    b->label = "first";
+    a->action = @selector(area);
+    [l addObject:a];
+    [l addObject:[[Square alloc] initSide:5]];
+    [l addObject:st];
+    [l addObject:h];
+    [l addObject:a];
+    m = NXOpenMemory(NULL, 0, NX_READWRITE);
+    ts = NXOpenTypedStream(m, NX_WRITEONLY);
+    sh = -2;
+    NXWriteTypes(ts, "sfc", &sh, &f, "x");
+    NXWriteRootObject(ts, l);
+    NXCloseTypedStream(ts);
+    NXSeek(m, 0, NX_FROMSTART);
+    ts = NXOpenTypedStream(m, NX_READONLY);
+    CHECK(ts != NULL);
+    {
+        char ch = 0;
+
+        NXReadTypes(ts, "sfc", &sh, &f, &ch);
+        CHECK(sh == -2 && f == 2.5f && ch == 'x');
+    }
+    l2 = NXReadObject(ts);
+    CHECK(NXTypedStreamClassVersion(ts, "List") == 0);
+    CHECK(NXTypedStreamClassVersion(ts, "Nothing") == -1);
+    NXCloseTypedStream(ts);
+    NXCloseMemory(m, NX_FREEBUFFER);
+    CHECK([l2 isKindOf:[List class]] && [l2 count] == 5);
+    r = [l2 objectAt:0];
+    CHECK([r isMemberOf:[Node class]] && r != a && [l2 objectAt:4] == r);
+    CHECK(r->weight == 0.25 && r->pos.y == 70000 && r->pos.z == -3);
+    CHECK(strcmp(r->label, "first") == 0 && r->action == @selector(area));
+    CHECK(r->back == nil);
+    CHECK(((Node *)r->next)->weight == -7 && ((Node *)r->next)->back == r);
+    CHECK(((Node *)((Node *)r->next)->next)->back == r->next);
+    sq = [l2 objectAt:1];
+    CHECK([sq isMemberOf:[Square class]] && [sq side] == 5);
+    st2 = [l2 objectAt:2];
+    CHECK([st2 count] == 2 && *(int *)[st2 elementAt:0] == 300 && *(int *)[st2 elementAt:1] == -5);
+    h2 = [l2 objectAt:3];
+    CHECK([h2 count] == 2 && (long)[h2 valueForKey:NXUniqueString("two")] == 2);
+
+    /* A buffer. */
+    buf = NXWriteRootObjectToBuffer(sq, &len);
+    CHECK(buf != NULL && len > 16);
+    r = NXReadObjectFromBuffer(buf, len);
+    CHECK([r isMemberOf:[Square class]] && [(Square *)r side] == 5);
+    NXFreeObjectBuffer(buf, len);
+
+    /* A wrong type and a bad header raise an error or return NULL. */
+    m = NXOpenMemory(NULL, 0, NX_READWRITE);
+    ts = NXOpenTypedStream(m, NX_WRITEONLY);
+    NXWriteTypes(ts, "i", &i);
+    NXCloseTypedStream(ts);
+    NXSeek(m, 0, NX_FROMSTART);
+    ts = NXOpenTypedStream(m, NX_READONLY);
+    {
+        volatile int code = 0;
+
+        NX_DURING
+            NXReadTypes(ts, "d", &d);
+        NX_HANDLER
+            code = NXLocalHandler.code;
+        NX_ENDHANDLER
+        CHECK(code == TYPEDSTREAM_TYPE_DESCRIPTOR_ERROR);
+    }
+    NXCloseTypedStream(ts);
+    NXCloseMemory(m, NX_FREEBUFFER);
+    m = NXOpenMemory("not a typed stream", 18, NX_READONLY);
+    CHECK(NXOpenTypedStream(m, NX_READONLY) == NULL);
+    NXCloseMemory(m, NX_SAVEBUFFER);
+}
+
+extern int NXArgc;
+extern char **NXArgv;
+
+/* Checks StreamTable, NXBundle, the localized strings and NXArgv. */
+static void
+check_bundles(void)
+{
+    StreamTable *st = [[StreamTable alloc] initKeyDesc:"*"];
+    NXStringTable *t = [[NXStringTable alloc] init];
+    NXBundle *b = [NXBundle mainBundle];
+    Square *sq = [[Square alloc] initSide:4], *got;
+    char path[1024];
+    const void *k;
+    id v;
+    NXHashState hs;
+
+    CHECK(NXArgc >= 1 && NXArgv != NULL && strstr(NXArgv[0], "objctest") != NULL);
+
+    [st insertStreamKey:"sq" value:sq];
+    got = [st valueForStreamKey:"sq"];
+    CHECK(got != sq && [got isMemberOf:[Square class]] && [got side] == 4);
+    CHECK([st valueForStreamKey:"none"] == nil);
+    hs = [st initStreamState];
+    CHECK([st nextStreamState:&hs key:&k value:&v] && strcmp(k, "sq") == 0 && [v side] == 4);
+    got = [st removeStreamKey:"sq"];
+    CHECK([got side] == 4 && [st count] == 0);
+    [st free];
+
+    CHECK(b != nil && b == [NXBundle bundleForClass:[Square class]]);
+    CHECK(strcmp([b directory], ".") == 0);
+    CHECK([b classNamed:"Cube"] == [Cube class]);
+    [t insertKey:"Hello" value:"Bonjour"];
+    CHECK([t writeToFile:"./Localizable.strings"] == t);
+    CHECK([b getPath:path forResource:"Localizable" ofType:"strings"]);
+    CHECK(strcmp(path, "./Localizable.strings") == 0);
+    CHECK(![b getPath:path forResource:"Missing" ofType:"strings"]);
+    CHECK(strcmp(NXLocalizedString("Hello", NULL, "greeting"), "Bonjour") == 0);
+    CHECK(strcmp(NXLocalizedString("Bye", "Au revoir", NULL), "Au revoir") == 0);
+    CHECK(strcmp(NXLocalString("Bye", NULL, NULL), "Bye") == 0);
+    [t free];
+}
+
 /* Runs the checks and prints the summary. */
 int
 main(void)
@@ -308,6 +531,8 @@ main(void)
     [s free];
     [p free];
     check_collections();
+    check_typedstreams();
+    check_bundles();
     printf("objctest: %d of %d checks passed\n", checks - failures, checks);
     return failures != 0;
 }

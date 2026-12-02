@@ -8,6 +8,7 @@
  * characters of strings, all other descriptors compare the pointers.
  */
 #include <objc/HashTable.h>
+#include <objc/error.h>
 #include <string.h>
 
 struct ht_node {
@@ -307,6 +308,50 @@ key_equal(const char *desc, const void *a, const void *b)
         aState->j = 0;
     }
     return NO;
+}
+
+/* Write the descriptors, the count and the pairs to stream. A key or a
+ * value with the descriptor "!" is not written. */
+- write:(NXTypedStream *)stream
+{
+    NXHashState st = [self initState];
+    const void *k;
+    void *v;
+
+    [super write:stream];
+    NXWriteTypes(stream, "%%i", &keyDesc, &valueDesc, &count);
+    while ([self nextState:&st key:&k value:&v]) {
+        if (keyDesc[0] != '!')
+            NXWriteType(stream, keyDesc, &k);
+        if (valueDesc[0] != '!')
+            NXWriteType(stream, valueDesc, &v);
+    }
+    return self;
+}
+
+/* Read the descriptors, the count and the pairs from stream. */
+- read:(NXTypedStream *)stream
+{
+    unsigned int n, i;
+
+    [super read:stream];
+    NXReadTypes(stream, "%%i", &keyDesc, &valueDesc, &n);
+    count = 0;
+    nbBuckets = 0;
+    buckets = NULL;
+    if ([self nx_rehash:8] == nil)
+        NX_RAISE(TYPEDSTREAM_INTERNAL_ERROR, stream, "no memory");
+    for (i = 0; i < n; i++) {
+        const void *k = NULL;
+        void *v = NULL;
+
+        if (keyDesc[0] != '!')
+            NXReadType(stream, keyDesc, &k);
+        if (valueDesc[0] != '!')
+            NXReadType(stream, valueDesc, &v);
+        [self insertKey:k value:v];
+    }
+    return self;
 }
 
 @end

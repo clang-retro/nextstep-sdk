@@ -21,11 +21,4 @@
 
 @end
 
-static inline const char *
-NXLocalString(const char *key, const char *value, const char *comment)
-{
-    (void)comment;
-    return value ? value : key;
-}
-
 #endif /* _OBJC_NXSTRINGTABLE_H_ */

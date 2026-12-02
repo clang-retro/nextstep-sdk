@@ -33,6 +33,8 @@
 - removeLastElement;
 - insertElement:(void *)anElement at:(unsigned int)index;
 - removeElementAt:(unsigned int)index;
+- write:(NXTypedStream *)stream;
+- read:(NXTypedStream *)stream;
 
 @end
 

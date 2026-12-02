@@ -39,7 +39,9 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Exception messages | `src/mach/exc.c`, `src/mach/exc_catch.c` | `exception_raise`, `exc_server`, a default `catch_exception_raise` |
 | Objective-C run time | `src/objc/runtime.c`, `src/objc/msg.S`, `src/objc/globals.c` | `objc_msgSend`, `objc_msgSend_stret`, `objc_msgSend_fpret`, `objc_msgSendSuper`, `objc_msgSendv`, `_objc_msgForward`, `objc_getClass` and the other `objc_` functions, the `class_`, `method_` and `sel_` functions, `NO`, `YES`, `nil` |
 | Root class and protocols | `src/objc/Object.m` | the classes `Object` and `Protocol`, the `object_` functions, `class_createInstance`, `class_createInstanceFromZone`, the hooks `_alloc`, `_copy`, `_realloc`, `_dealloc`, `_zoneAlloc`, `_zoneCopy`, `_zoneRealloc`, `_error` |
-| Common classes | `src/objc/List.m`, `src/objc/Storage.m`, `src/objc/HashTable.m`, `src/objc/NXStringTable.m` | the classes `List`, `Storage`, `HashTable` and `NXStringTable` |
+| Common classes | `src/objc/List.m`, `src/objc/Storage.m`, `src/objc/HashTable.m`, `src/objc/NXStringTable.m`, `src/objc/StreamTable.m` | the classes `List`, `Storage`, `HashTable`, `NXStringTable` and `StreamTable` |
+| Typed streams | `src/objc/typedstream.m` | `NXOpenTypedStream`, `NXOpenTypedStreamForFile`, `NXCloseTypedStream`, `NXReadType`, `NXWriteType`, `NXReadTypes`, `NXWriteTypes`, `NXReadArray`, `NXWriteArray`, `NXReadObject`, `NXWriteObject`, `NXWriteRootObject`, `NXWriteObjectReference`, `NXWriteRootObjectToBuffer`, `NXReadObjectFromBuffer`, and the other `NX` typed stream functions |
+| Bundles | `src/objc/NXBundle.m`, `src/bsd/nxargv.c` | the class `NXBundle`, `NXLoadLocalizedStringFromTableInBundle`, `NXLoadLocalStringFromTableInBundle`, the `NXLocalizedString` macros, `NXArgc`, `NXArgv` |
 
 The headers in `libsys/include` go into the sysroot after the picolibc
 headers. They add `sys/socket.h`, `sys/uio.h`, `sys/un.h`,
@@ -51,7 +53,8 @@ the thread states in `mach/m68k` and `mach/i386`, the `mach-o` headers,
 `btree/protocols.h`, `mach/mach.h` with the other `mach` headers of
 the kernel interface, and the Objective-C headers `objc/objc-runtime.h`,
 `objc/objc-class.h`, `objc/Object.h`, `objc/Protocol.h`, `objc/List.h`,
-`objc/Storage.h`, `objc/HashTable.h` and `objc/NXStringTable.h`.
+`objc/Storage.h`, `objc/HashTable.h`, `objc/NXStringTable.h`,
+`objc/StreamTable.h`, `objc/NXBundle.h` and `objc/typedstream.h`.
 
 ## How the system calls work
 
@@ -137,6 +140,32 @@ stack, and the program calls `objc_msgSend_stret`. A method that returns
 a `float` or a `double` on the i386 uses `objc_msgSend_fpret`. A message
 to `nil` returns 0.
 
+## How the typed streams work
+
+A typed stream writes values and objects to an NXStream in the
+"typedstream" format. The stream starts with a header: the streamer
+version (4), the signature and the system version (930). The signature
+is `typedstream` for big-endian data (68k) and `streamtyped` for
+little-endian data (i386). A reader changes the byte order if it is
+necessary.
+
+`NXWriteTypes` writes the type string, then each value. An integer is
+one byte if its value is from -110 to 127. Larger integers have a tag
+byte and 2 or 4 bytes. A `float` or a `double` without a fraction is an
+integer. Other values have a tag byte and the 4 or 8 bytes of the value.
+
+The stream writes each string, class and object one time. Later
+occurrences are references to the first occurrence. Thus
+`NXReadObject` makes the same graph of objects again, also when objects
+refer to each other. An object writes its data with `write:` and reads
+it with `read:`. A subclass must send `write:` and `read:` to `super`
+first.
+
+`NXWriteRootObject` writes the object two times. The first pass finds
+the objects that `NXWriteObject` writes. The second pass writes the
+data. `NXWriteObjectReference` writes an object only if the first pass
+found it. Otherwise it writes `nil`.
+
 ## Differences between picolibc and the kernel
 
 picolibc and the NeXTSTEP kernel use different types. libsys changes the
@@ -192,9 +221,15 @@ values for each call:
   because the SDK makes only static programs.
 - The run time is not safe for threads. `objc_setMultithreaded` does
   nothing.
-- The typed streams (`NXOpenTypedStream`, `NXReadObject` and the other
-  archive functions), `NXBundle` and `StreamTable` are not available.
-  `Object` has `read:` and `write:`, but these methods do nothing.
+- The typed streams were tested only with archives that libsys wrote.
+  They were not tested with archives from NeXT's libraries.
+- `NXBundle` does not load code. `bundleForClass:` always returns the
+  main bundle. The main bundle is the directory of `NXArgv[0]`. The
+  language directories come from `setSystemLanguages:` or from the
+  `LANGUAGE` environment variable, then `English.lproj`. The defaults
+  data base is not read.
+- `NXArgc` and `NXArgv` are set by a constructor. A constructor that
+  runs before it sees 0 and `NULL`.
 - `malloc_error` and `malloc_debug` keep their values, but picolibc's
   `malloc` does not use them.
 
@@ -207,8 +242,9 @@ the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
 error messages, the C threads and `exc_server`. `examples/objctest.m`
-examines the Objective-C run time, `Object`, `Protocol` and the common
-classes. `nextstep-run.py` runs
+examines the Objective-C run time, `Object`, `Protocol`, the common
+classes, the typed streams, `StreamTable`, `NXBundle` and the localized
+strings. `nextstep-run.py` runs
 the threads one at a time. It changes to the next thread at each
 `swtch_pri`, `swtch` or `thread_switch`. `tests/run-tests.sh` runs the four programs in
 `nextstep-run.py` for the 68k and the i386.

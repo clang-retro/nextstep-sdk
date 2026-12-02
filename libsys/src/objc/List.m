@@ -5,6 +5,7 @@
  * A List does not keep nil objects: addObject:nil does nothing.
  */
 #include <objc/List.h>
+#include <objc/error.h>
 #include <string.h>
 
 @implementation List
@@ -263,6 +264,34 @@
         return nil;
     dataPtr = p;
     maxElements = numSlots;
+    return self;
+}
+
+/* Write the count and the objects to stream. */
+- write:(NXTypedStream *)stream
+{
+    [super write:stream];
+    NXWriteTypes(stream, "i", &numElements);
+    if (numElements)
+        NXWriteArray(stream, "@", (int)numElements, dataPtr);
+    return self;
+}
+
+/* Read the count and the objects from stream. */
+- read:(NXTypedStream *)stream
+{
+    unsigned int n;
+
+    [super read:stream];
+    NXReadTypes(stream, "i", &n);
+    dataPtr = NULL;
+    numElements = maxElements = 0;
+    if (n) {
+        if ([self nx_grow:n] == nil)
+            NX_RAISE(TYPEDSTREAM_INTERNAL_ERROR, stream, "no memory");
+        NXReadArray(stream, "@", (int)n, dataPtr);
+        numElements = n;
+    }
     return self;
 }
 

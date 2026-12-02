@@ -42,6 +42,8 @@ typedef struct {
 - (void *)removeKey:(const void *)aKey;
 - (NXHashState)initState;
 - (BOOL)nextState:(NXHashState *)aState key:(const void **)aKey value:(void **)aValue;
+- write:(NXTypedStream *)stream;
+- read:(NXTypedStream *)stream;
 
 @end
 

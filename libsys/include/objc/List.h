@@ -39,6 +39,8 @@
 - makeObjectsPerform:(SEL)aSelector;
 - makeObjectsPerform:(SEL)aSelector with:anObject;
 - setAvailableCapacity:(unsigned int)numSlots;
+- write:(NXTypedStream *)stream;
+- read:(NXTypedStream *)stream;
 
 @end
 
