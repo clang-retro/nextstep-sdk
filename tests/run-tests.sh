@@ -3,7 +3,7 @@
 # Copyright (c) 2026 clang-retro contributors
 #
 # Build the examples for NeXTSTEP on m68k and i386 (hello, abitest,
-# systest, kittest and machtest) and run them in
+# systest, kittest, machtest and objctest) and run them in
 # nextstep-run.py (a unicorn emulator for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
@@ -88,6 +88,13 @@ for arch in $ARCHS; do
     check "machtest-$arch" 0 "machtest: " "./machtest-$arch"
   else
     bad "build machtest-$arch"
+  fi
+  if $CC $flags -fobjc-runtime=macosx-fragile-10.0 -O2 "$here/examples/objctest.m" \
+    -o "$out/objctest-$arch"; then
+    ok "build objctest-$arch"
+    check "objctest-$arch" 0 "objctest: " "./objctest-$arch"
+  else
+    bad "build objctest-$arch"
   fi
   for c in $cpus; do
     case $arch in m68k) cf=-mcpu=$c ;; *) cf=-march=$c ;; esac

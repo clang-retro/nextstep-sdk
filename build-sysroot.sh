@@ -69,16 +69,17 @@ for arch in "$@"; do
   done
 
   # libsys: its headers go over picolibc's, and its objects go into
-  # libc.a.
+  # libc.a. The Objective-C files (*.m) use the NeXT run time: clang
+  # must have -fobjc-runtime=macosx-fragile-10.0 for NeXTSTEP targets.
   here=$(cd "$(dirname "$0")" && pwd)
   cp -R "$here/libsys/include/." "$root/usr/include/"
   lb=$w/libsys
   rm -rf "$lb"
   mkdir -p "$lb"
-  for src in $(cd "$here/libsys/src" && find . -name '*.c' -o -name '*.S' | sort); do
+  for src in $(cd "$here/libsys/src" && find . -name '*.c' -o -name '*.S' -o -name '*.m' | sort); do
     obj=$lb/$(echo "$src" | sed 's|^\./||; s|/|_|g').o
     "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror \
-      -c "$here/libsys/src/$src" -o "$obj"
+      -fobjc-runtime=macosx-fragile-10.0 -c "$here/libsys/src/$src" -o "$obj"
   done
   "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
   # A name that both picolibc and libsys define would stop the link.

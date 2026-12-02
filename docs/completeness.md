@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 22%** (765 of 3433 symbols). The value is the same for
+**Completeness: 25%** (843 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -60,7 +60,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `appkit` | 290 | 0 | 0% |
 | `ansi` | 192 | 190 | 99% |
 | `mach` | 159 | 159 | 100% |
-| `objc` | 119 | 44 | 37% |
+| `objc` | 119 | 118 | 99% |
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
 | `foundation` | 84 | 0 | 0% |
@@ -74,9 +74,9 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `btree` | 24 | 16 | 67% |
 | `driverkit` | 22 | 0 | 0% |
 | `mididriver` | 22 | 0 | 0% |
-| `3Dkit` | 18 | 0 | 0% |
-| `dbkit` | 18 | 0 | 0% |
-| `defaults` | 14 | 0 | 0% |
+| `3Dkit` | 18 | 1 | 6% |
+| `dbkit` | 18 | 1 | 6% |
+| `defaults` | 14 | 2 | 14% |
 | `soundkit` | 13 | 0 | 0% |
 | `servers` | 12 | 0 | 0% |
 | `machkit` | 9 | 0 | 0% |
@@ -86,7 +86,7 @@ clang-retro/picolibc `ffe87aab2b` and this repository's
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **765** | **22%** |
+| **Total** | **3433** | **843** | **25%** |
 
 These are the gaps:
 
@@ -98,9 +98,14 @@ These are the gaps:
   terminal calls (`tcgetattr` and the others), curses, the resolver,
   RPC, YP, the multiple-precision functions, `crypt` and the
   profiling functions. Refer to [libsys.md](libsys.md).
-- `objc`: libsys supplies the zones, the exceptions, the hash tables
-  and the unique strings. It does not supply the Objective-C run time
-  (`objc_msgSend`, the classes and the other `objc_` functions).
+- `objc`: libsys supplies all the names except `table`, which is
+  private: the zones, the exceptions, the hash tables, the unique
+  strings, the Objective-C run time, the typed streams, the localized
+  string functions and the classes `Object`, `Protocol`, `List`,
+  `Storage`, `HashTable`, `NXStringTable`, `StreamTable` and
+  `NXBundle`.
+- `defaults`: libsys supplies `NXArgc` and `NXArgv`. It does not supply
+  the defaults data base functions.
 - `mach-o`: libsys supplies the byte swap functions, the architecture
   table, `getsect*`, `getsegbyname` and `nlist`. It does not supply the
   run-time loader (`rld_*`).
