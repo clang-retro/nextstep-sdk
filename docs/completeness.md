@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 70%** (2398 of 3433 symbols). The value is the same for
+**Completeness: 70%** (2409 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -58,7 +58,7 @@ the curses library).
 | `dpsclient` | 976 | 976 | 100% |
 | `bsd` | 572 | 559 | 98% |
 | `ri` | 358 | 0 | 0% |
-| `appkit` | 290 | 209 | 72% |
+| `appkit` | 290 | 220 | 76% |
 | `ansi` | 192 | 190 | 99% |
 | `mach` | 159 | 159 | 100% |
 | `objc` | 119 | 118 | 99% |
@@ -87,7 +87,7 @@ the curses library).
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **2398** | **70%** |
+| **Total** | **3433** | **2409** | **70%** |
 
 These are the gaps:
 
@@ -148,12 +148,13 @@ These are the gaps:
   class headers: the named objects, the user, the pasteboard and file
   types, the alert panels, the file name completion, the paper sizes,
   the remote message functions, the Services menu functions, the link
-  outline, the word tables, the character filters, the string order and
-  the TIFF functions. It does not supply the classes and the functions
-  that need them (`NXGetAlertPanel`, the cursors `NXArrow` and
-  `NXIBeam`, the pop-up lists, the colors on a pasteboard, the text
-  layout functions and `NXJournalMouse`). Refer to
-  [appkit.md](appkit.md).
+  outline, the word tables, the character filters, the string order,
+  the TIFF functions, the colors on a pasteboard and the cursors
+  `NXArrow` and `NXIBeam`. It supplies the core classes `Responder`,
+  `View`, `Window`, `Panel`, `Application`, `Pasteboard` and
+  `NXCursor`. It does not supply the other classes and the functions
+  that need them (`NXGetAlertPanel`, the pop-up lists, the text layout
+  functions and `NXJournalMouse`). Refer to [appkit.md](appkit.md).
 - `servers` and `apps`: libsys supplies all the names: the client calls
   of the bootstrap server and of the network name server.
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared

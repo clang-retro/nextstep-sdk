@@ -233,9 +233,9 @@ Do not put files from NeXT media in this repository.
 ## Known limits
 
 - The SDK makes only static programs. It does not link against NeXT's
-  shared libraries (`libsys_s.B.shlib`). Thus the AppKit classes are not
-  available. `libappkit.a` has the C functions and the global data of
-  AppKit (refer to
+  shared libraries (`libsys_s.B.shlib`). Thus NeXT's AppKit is not
+  available. `libappkit.a` has the C functions, the global data and the
+  core classes of AppKit, with no window server (refer to
   [appkit.md](appkit.md)).
   The Objective-C run time and the common classes are in libsys.
   Foundation is in `libFoundation.a` (refer to

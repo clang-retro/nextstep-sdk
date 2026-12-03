@@ -1,21 +1,25 @@
 /* SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception */
 /* Copyright (c) 2026 clang-retro contributors */
 /*
- * Alert panels. With no window server, an alert panel writes its text to
+ * Panel: a window for a control panel or an attention panel. Also the
+ * alert panels. With no window server, an alert panel writes its text to
  * the standard error. If the standard input is a terminal, the user
- * types the number of a button. The Panel class comes in a later release
- * of this SDK.
+ * types the number of a button.
  */
 #ifndef PANEL_H
 #define PANEL_H
 
-#include <objc/objc.h>
+#import <appkit/Window.h>
 
 /* The return values of an alert panel. */
 #define NX_ALERTDEFAULT 1
 #define NX_ALERTALTERNATE 0
 #define NX_ALERTOTHER (-1)
 #define NX_ALERTERROR (-2)
+
+/* The tags of the OK and Cancel buttons. */
+#define NX_OKTAG 1
+#define NX_CANCELTAG 0
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,5 +39,34 @@ extern int NXRunLocalizedAlertPanel(const char *table, const char *title, const 
 #ifdef __cplusplus
 }
 #endif
+
+@interface Panel : Window {
+}
+
++ newContent:(const NXRect *)contentRect
+         style:(int)aStyle
+       backing:(int)bufferingType
+    buttonMask:(int)mask
+         defer:(BOOL)flag;
++ new;
+- initContent:(const NXRect *)contentRect
+         style:(int)aStyle
+       backing:(int)bufferingType
+    buttonMask:(int)mask
+         defer:(BOOL)flag;
+- init;
+/* Command-key equivalents and Escape (Cancel) or Return (OK). */
+- (BOOL)commandKey:(NXEvent *)theEvent;
+- keyDown:(NXEvent *)theEvent;
+/* A floating panel is above the other windows. */
+- (BOOL)isFloatingPanel;
+- setFloatingPanel:(BOOL)flag;
+/* A panel that becomes key only if a view in it needs the keys. */
+- (BOOL)doesBecomeKeyOnlyIfNeeded;
+- setBecomeKeyOnlyIfNeeded:(BOOL)flag;
+/* A panel that gets events while a modal window runs. */
+- (BOOL)worksWhenModal;
+- setWorksWhenModal:(BOOL)flag;
+@end
 
 #endif /* PANEL_H */

@@ -1,12 +1,14 @@
-# Application Kit functions
+# Application Kit
 
-This document tells you about `libappkit.a`, the C functions of the
-Application Kit of the SDK. It is a new implementation of a part of the
-`appkit` API of NEXTSTEP 3.3. It does not contain code from NeXT.
+This document tells you about `libappkit.a`, the Application Kit of the
+SDK. It is a new implementation of a part of the `appkit` API of
+NEXTSTEP 3.3. It does not contain code from NeXT.
 
-The library does not have the Application Kit classes yet. The C
-functions that need a class (for example `NXGetAlertPanel`) come with
-the class.
+The library has the C functions and the core classes: `Responder`,
+`View`, `Window`, `Panel`, `Application`, `Pasteboard` and `NXCursor`.
+It does not have the other classes yet (for example the controls, the
+text, the menus and the images). The C functions that need one of these
+classes (for example `NXGetAlertPanel`) come with the class.
 
 ## Compile and link
 
@@ -23,28 +25,98 @@ use the Display PostScript client library, thus link with
 | Header | Contents |
 |---|---|
 | `graphics.h` | `NXRect`, the rectangle functions, the drawing functions, the bitmap functions, the window depths and the typed stream functions for points, sizes and rectangles |
-| `color.h` | `NXColor`, the color conversions, the component functions, `NXSetColor`, `NXFindColorNamed` and the typed stream functions for colors |
+| `color.h` | `NXColor`, the color conversions, the component functions, `NXSetColor`, `NXFindColorNamed`, the typed stream functions for colors and the pasteboard functions for colors |
 | `chunk.h` | `NXChunk` and the chunk functions |
 | `NXCType.h` | The character types and the case conversion of the NeXTSTEP character set, and `NXToAscii` |
 | `errors.h` | The Application Kit error codes, the top-level error handler and the error reporters |
 | `nextstd.h` | `MAX`, `MIN`, `ABS`, the `NX_MALLOC` macros, `NX_ASSERT` and `NXLogError` |
 | `timer.h` | `NXBeginTimer` and `NXEndTimer` |
 | `publicWraps.h` | `NXBeep`, `NXCountWindows`, `NXWindowList`, `NXSetGState`, `NXCopyCurrentGState` and the window number functions |
-| `Application.h` | `NXApp`, `NXProcessID`, the named objects, `NXUserAborted`, `NXHomeDirectory`, `NXUserName`, `NXGetWindowServerMemory` and `NXGetOrPeekEvent` |
-| `Pasteboard.h` | The pasteboard types, the pasteboard names, and the file type functions |
+| `Responder.h` | The `Responder` class |
+| `screens.h` | `NXScreen` |
+| `Window.h` | The `Window` class |
+| `NXCursor.h` | The `NXCursor` class, `NXArrow` and `NXIBeam` |
+| `Application.h` | The `Application` class, `NXApp`, `NXProcessID`, the named objects, `NXUserAborted`, `NXHomeDirectory`, `NXUserName`, `NXGetWindowServerMemory` and `NXGetOrPeekEvent` |
+| `Pasteboard.h` | The `Pasteboard` class, the pasteboard types, the pasteboard names, and the file type functions |
 | `workspaceRequest.h` | The file types of the Workspace Manager |
 | `NXSelection.h`, `NXDataLink.h` | `NXSelectionPboardType`, `NXDataLinkPboardType` and `NXDataLinkFilenameExtension` |
 | `NXDataLinkManager.h` | `NXFrameLinkRect` and `NXLinkFrameThickness` |
-| `View.h` | `NXDrawingStatus` and `NXScreenDump` |
+| `View.h` | The `View` class, `NXDrawingStatus` and `NXScreenDump` |
 | `SavePanel.h` | `NXCompleteFilename` and `NXExpandFilename` |
 | `PageLayout.h` | `NXFindPaperSize` |
-| `Panel.h` | `NXRunAlertPanel` and `NXRunLocalizedAlertPanel` |
+| `Panel.h` | The `Panel` class, `NXRunAlertPanel` and `NXRunLocalizedAlertPanel` |
 | `Listener.h` | The remote message format, `NXPortFromName`, `NXPortNameLookup`, `NXCopyInputData`, `NXCopyOutputData`, `NXRemoteMethodFromSel`, `NXResponsibleDelegate` and the Services menu functions |
 | `Text.h` | `NXFSM`, the word tables, `NXReadWordTable`, `NXWriteWordTable`, `NXFieldFilter`, `NXEditorFilter`, `NXOrderStrings` and `NXDefaultStringOrderTable` |
 | `tiff.h` | `NXGetTIFFInfo`, `NXReadTIFF` and `NXWriteTIFF` |
 
-The headers of the classes (for example `Application.h`) have only the
-C part now. The classes come in a later release.
+The other class headers (for example `Text.h`) have only the C part
+now. Their classes come in a later release.
+
+## Core classes
+
+There is no window server. The classes do these things in its place:
+
+- The windows are in the memory of the program. A window number is a
+  counter that starts at 1. The application keeps a list of the windows,
+  from front to back. There is one screen of 1120 by 832 points, with
+  the depth `NX_TwoBitGrayDepth`.
+- The drawing goes to the current Display PostScript context. If there
+  is no current context, a view does not draw. To examine the drawing,
+  use a stream context (`DPSCreateStreamContext`) and make it the
+  current context before you send `new` to `Application`.
+- The window base coordinates are the content rectangle of the window.
+  `lockFocus` sends `gsave`, a `rectclip` of the frame and a `concat` of
+  the transform of the view. `unlockFocus` sends `grestore`.
+- `display` of a window fills the content rectangle with the background
+  color, draws the views and flushes the context. A window draws when
+  it first comes on the screen.
+- The events come from the event queue of the client library. Use
+  `DPSPostEvent` to put an event in the queue. Set the `ctxt` field of
+  the event to the context of the application.
+
+The application object works as in NEXTSTEP:
+
+- `run` sends `appWillInit:` and `appDidInit:` to the delegate one time.
+  Then it gets the events and sends them with `sendEvent:` until
+  `stop:`.
+- `sendEvent:` sends the key events to the key window. A Command key
+  event goes first to `commandKey:` of the key window, then to the main
+  menu. Command-period sets the abort flag (`NXUserAborted`) and aborts
+  a modal loop. The other window events go to the window that has the
+  window number of the event.
+- `runModalFor:` sends the events only to the modal window and to the
+  panels that have `worksWhenModal`. It returns the code of
+  `stopModal:`, `NX_RUNSTOPPED` for `stopModal`, or `NX_RUNABORTED` for
+  `abortModal`. A timed entry can stop a loop: `stop:` and `stopModal:`
+  put a null event in the queue, so that the loop sees the stop.
+- An action with a nil target goes to the first object that responds
+  in this order: the responder chain of the key window, the key window,
+  its delegate, the same for the main window, the application and its
+  delegate.
+- `perform:with:afterDelay:cancelPrevious:` uses a timed entry. The
+  message goes when the event loop runs.
+- `terminate:` calls `exit`, unless `appWillTerminate:` of the delegate
+  returns nil.
+- The SDK cannot read NeXT interface files. The `loadNibFile:` and
+  `loadNibSection:` methods return nil.
+
+A window is not freed when it closes. Use `setFreeWhenClosed:` to change
+this. A panel hides when the application is not active. Escape and
+Return click the views with the tags `NX_CANCELTAG` and `NX_OKTAG` (they
+must respond to `performClick:`).
+
+There is no pasteboard server. A pasteboard is shared only in the
+program. Each name has one `Pasteboard` object, thus `free` does not
+free it. Use `freeGlobally` to free a pasteboard and its data. The owner
+can write the data of a type when the type is first read
+(`pasteboard:provideData:`). `readType:data:length:` gives a copy of
+the data. Release it with `deallocatePasteboardData:length:`. There are
+no filters: `typesFilterableTo:` gives only the type itself.
+`NXWriteColorToPasteboard` writes a typed stream with the color.
+
+`NXCursor` keeps a stack of cursors. `set` records the current cursor,
+and nothing shows on a screen. `NXArrow` and `NXIBeam` exist after the
+first message to `NXCursor`. `Application` sends this message.
 
 ## Rectangles
 
@@ -327,5 +399,7 @@ strip for each plane.
 `examples/appkittest.c` tests the rectangles, the colors, the typed
 stream functions, the chunks, the character types, the errors, the
 drawing functions and the timers. `examples/appservtest.m` tests the
-functions of the other headers. `tests/run-tests.sh` runs both on the
-68k and the i386.
+functions of the other headers. `examples/appclasstest.m` tests the
+core classes: the events, the modal loops, the actions, the drawing,
+the pasteboards and the cursors. `tests/run-tests.sh` runs the three
+tests on the 68k and the i386.
