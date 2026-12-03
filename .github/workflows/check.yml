@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check the generated DPS wraps
+        run: python3 tools/gen-dpsclient.py --check
       - name: Install build tools
         run: |
           sudo apt-get update -q

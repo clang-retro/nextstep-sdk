@@ -1,0 +1,498 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Copyright (c) 2026 clang-retro contributors
+#
+# The operators of the Display PostScript client library. The tool
+# tools/gen-dpsclient.py makes the wrap headers and the wrap functions
+# from this file.
+#
+# A line "@ FILE" starts a group. The PS wraps of a group go to FILE,
+# and the DPS wraps go to dps-FILE (psops.h and dpsops.h, wraps.h and
+# dpswraps.h).
+#
+# Each other line is one operator:  NAME PARAM ... [= BODY]
+# The parameters are in the order of the C function. A parameter is
+# KIND:NAME or KIND:NAME:COUNT. The kinds are:
+#   f   float          i   int          b   int, sent as a boolean
+#   s   const char *, sent as a string
+#   n   const char *, sent as a literal name
+#   F   const float [], an array of COUNT numbers
+#   I   const int [], an array of COUNT integers
+#   C   const char [], a string of COUNT characters
+#   M   const float [6], a matrix
+#   #   int, the count of an array (not sent)
+#   f* i* b*            a result: float *, int *, int * (boolean)
+#   s*                  a result string: char *
+#   C* F* I*            a result array: char [], float [], int [] of COUNT
+#   M*                  a result matrix: float [6]
+# The default body sends the parameters in order, then the operator,
+# then gets the results in reverse order. In a BODY, $NAME sends a
+# parameter or gets a result from the top of the operand stack, an
+# integer is an integer, and each other word is an executable name.
+@ psops.h
+colorimage
+currentblackgeneration
+currentcmykcolor f*:c f*:m f*:y f*:k
+currentcolorscreen
+currentcolortransfer
+currentundercolorremoval
+setblackgeneration
+setcmykcolor f:c f:m f:y f:k
+setcolorscreen
+setcolortransfer
+setundercolorremoval
+eq
+exit
+false
+for
+forall
+ge
+gt
+if
+ifelse
+le
+loop
+lt
+ne
+not
+or
+repeat
+stop
+stopped
+true
+condition
+currentcontext i*:cid
+currentobjectformat i*:code
+defineusername i:i n:username
+defineuserobject
+detach
+execuserobject i:index
+fork
+join
+lock
+monitor
+notify
+setobjectformat i:code
+setvmthreshold i:i
+undefineuserobject i:index
+userobject
+wait
+yield
+aload
+anchorsearch b*:truth
+array i:len
+astore
+begin
+clear
+cleartomark
+copy i:n
+count i*:n
+counttomark i*:n
+cvi
+cvlit
+cvn
+cvr
+cvrs
+cvs
+cvx
+def
+dict i:len
+dictstack
+dup
+end
+exch
+execstack
+executeonly
+get
+getinterval
+index i:i
+known b*:b
+length i*:len
+load
+mark
+matrix
+maxlength i*:len
+noaccess
+null
+packedarray
+pop
+put
+putinterval
+rcheck b*:b
+readonly
+roll i:n i:j
+scheck b*:b
+search b*:b
+shareddict
+statusdict
+store
+string i:len
+stringwidth s:s f*:xp f*:yp
+systemdict
+userdict
+wcheck b*:b
+where b*:b
+xcheck b*:b
+FontDirectory
+ISOLatin1Encoding
+SharedFontDirectory
+StandardEncoding
+cachestatus i*:bsize i*:bmax i*:msize
+currentcacheparams
+currentfont
+definefont
+findfont n:name
+makefont
+scalefont f:size
+selectfont n:name f:scale
+setcachedevice f:wx f:wy f:llx f:lly f:urx f:ury
+setcachelimit f:n
+setcacheparams
+setcharwidth f:wx f:wy
+setfont i:f
+undefinefont n:name
+concat M:m
+currentdash
+currentflat f*:flatness
+currentgray f*:gray
+currentgstate i:gst
+currenthalftone
+currenthalftonephase f*:x f*:y
+currenthsbcolor f*:h f*:s f*:b
+currentlinecap i*:linecap
+currentlinejoin i*:linejoin
+currentlinewidth f*:width
+currentmatrix
+currentmiterlimit f*:limit
+currentpoint f*:x f*:y
+currentrgbcolor f*:r f*:g f*:b
+currentscreen
+currentstrokeadjust b*:b
+currenttransfer
+defaultmatrix
+grestore
+grestoreall
+gsave
+gstate
+initgraphics
+initmatrix
+rotate f:angle
+scale f:x f:y
+setdash F:pat:size #:size f:offset
+setflat f:flatness
+setgray f:gray
+setgstate i:gst
+sethalftone
+sethalftonephase f:x f:y
+sethsbcolor f:h f:s f:b
+setlinecap i:linecap
+setlinejoin i:linejoin
+setlinewidth f:width
+setmatrix
+setmiterlimit f:limit
+setrgbcolor f:r f:g f:b
+setscreen
+setstrokeadjust b:b
+settransfer
+translate f:x f:y
+equals
+equalsequals
+bytesavailable i*:n
+closefile
+currentfile
+deletefile s:filename
+echo b:b
+file s:name s:access
+filenameforall
+fileposition i*:pos
+flush
+flushfile
+print
+printobject i:tag
+pstack
+read b*:b
+readhexstring b*:b
+readline b*:b
+readstring b*:b
+renamefile s:old s:new
+resetfile
+setfileposition i:pos
+stack
+status b*:b
+token b*:b
+write
+writehexstring
+writeobject i:tag
+writestring
+abs
+add
+and
+atan
+bitshift i:shift
+ceiling
+cos
+div
+exp
+floor
+idiv
+ln
+log
+mod
+mul
+neg
+round
+sin
+sqrt
+sub
+truncate
+xor
+concatmatrix
+dtransform f:x1 f:y1 f*:x2 f*:y2
+identmatrix
+idtransform f:x1 f:y1 f*:x2 f*:y2
+invertmatrix
+itransform f:x1 f:y1 f*:x2 f*:y2
+transform f:x1 f:y1 f*:x2 f*:y2
+banddevice
+framedevice
+nulldevice
+renderbands
+getboolean i*:it = $it
+getchararray #:size C*:s:size = $s
+getfloat f*:it = $it
+getfloatarray #:size F*:a:size = $a
+getint i*:it = $it
+getintarray #:size I*:a:size = $a
+getstring s*:s = $s
+sendboolean b:it = $it
+sendchararray C:s:size #:size = $s
+sendfloat f:it = $it
+sendfloatarray F:a:size #:size = $a
+sendint i:it = $it
+sendintarray I:a:size #:size = $a
+sendstring s:s = $s
+ashow f:x f:y s:s
+awidthshow f:cx f:cy i:c f:ax f:ay s:s
+copypage
+eofill
+erasepage
+fill
+image
+imagemask
+kshow s:s
+rectfill f:x f:y f:w f:h
+rectstroke f:x f:y f:w f:h
+show s:s
+showpage
+stroke
+strokepath
+ueofill C:nums:n #:n C:ops:l #:l = [ $nums $ops ] ueofill
+ufill C:nums:n #:n C:ops:l #:l = [ $nums $ops ] ufill
+ustroke C:nums:n #:n C:ops:l #:l = [ $nums $ops ] ustroke
+ustrokepath C:nums:n #:n C:ops:l #:l = [ $nums $ops ] ustrokepath
+widthshow f:x f:y i:c s:s
+xshow s:s F:numarray:size #:size
+xyshow s:s F:numarray:size #:size
+yshow s:s F:numarray:size #:size
+arc f:x f:y f:r f:angle1 f:angle2
+arcn f:x f:y f:r f:angle1 f:angle2
+arct f:x1 f:y1 f:x2 f:y2 f:r
+arcto f:x1 f:y1 f:x2 f:y2 f:r f*:xt1 f*:yt1 f*:xt2 f*:yt2
+charpath s:s b:b
+clip
+clippath
+closepath
+curveto f:x1 f:y1 f:x2 f:y2 f:x3 f:y3
+eoclip
+eoviewclip
+flattenpath
+initclip
+initviewclip
+lineto f:x f:y
+moveto f:x f:y
+newpath
+pathbbox f*:llx f*:lly f*:urx f*:ury
+pathforall
+rcurveto f:x1 f:y1 f:x2 f:y2 f:x3 f:y3
+rectclip f:x f:y f:w f:h
+rectviewclip f:x f:y f:w f:h
+reversepath
+rlineto f:x f:y
+rmoveto f:x f:y
+setbbox f:llx f:lly f:urx f:ury
+setucacheparams
+uappend C:nums:n #:n C:ops:l #:l = [ $nums $ops ] uappend
+ucache
+ucachestatus
+upath b:b
+viewclip
+viewclippath
+bind
+countdictstack i*:n
+countexecstack i*:n
+currentdict
+currentpacking b*:b
+currentshared b*:b
+deviceinfo
+errordict
+exec
+prompt
+quit
+rand
+realtime i*:i
+restore
+rrand
+run s:filename
+save
+setpacking b:b
+setshared b:b
+srand
+start
+type
+undef n:name
+usertime i*:milliseconds
+version #:bufsize C*:buf:bufsize
+vmreclaim i:code
+vmstatus i*:level i*:used i*:maximum
+ineofill f:x f:y b*:b
+infill f:x f:y b*:b
+instroke f:x f:y b*:b
+inueofill f:x f:y C:nums:n #:n C:ops:l #:l b*:b = $x $y [ $nums $ops ] inueofill $b
+inufill f:x f:y C:nums:n #:n C:ops:l #:l b*:b = $x $y [ $nums $ops ] inufill $b
+inustroke f:x f:y C:nums:n #:n C:ops:l #:l b*:b = $x $y [ $nums $ops ] inustroke $b
+wtranslation f*:x f*:y
+leftbracket
+rightbracket
+leftleft
+rightright
+cshow s:s
+currentcolor
+currentcolorrendering
+currentcolorspace
+currentdevparams s:dev
+currentglobal b*:b
+currentoverprint b*:b
+currentpagedevice
+currentsystemparams
+currentuserparams
+defineresource n:category
+execform
+filter
+findencoding n:key
+findresource n:key n:category
+gcheck b*:b
+globaldict
+GlobalFontDirectory
+glyphshow n:name
+languagelevel i*:n
+makepattern
+product
+resourceforall n:category
+resourcestatus n:key n:category b*:b
+revision i*:n
+rootfont
+serialnumber i*:n
+setcolor
+setcolorrendering
+setcolorspace
+setdevparams
+setglobal b:b
+setoverprint b:b
+setpagedevice
+setpattern i:patternDict
+setsystemparams
+setuserparams
+startjob b:b s:password
+undefineresource n:key n:category
+@ wraps.h
+hidecursor
+showcursor
+obscurecursor
+revealcursor
+setcursor f:x f:y f:hotx f:hoty
+adjustcursor f:dx f:dy
+currentmouse i:winNum f*:x f*:y
+setmouse f:x f:y
+buttondown b*:truth
+rightbuttondown b*:truth
+stilldown i:eNum b*:truth
+rightstilldown i:eNum b*:truth
+printeventtimes
+initeventtimes
+posteventbycontext i:type f:x f:y i:time i:flags i:win i:subtype i:data1 i:data2 i:context b*:success
+setflushexposures b:flag
+setwaitcursorenabled b:flag
+currentwaitcursorenabled b*:flag
+setactiveapp i:cntxt
+currentactiveapp i*:cntxt
+osname #:size C*:str:size
+ostype i*:result
+nextrelease #:size C*:result:size
+currentrusage f*:now f*:uTime f*:sTime i*:msgSend i*:msgRcv i*:nSignals i*:nVCSw i*:nIvCSw
+playsound s:name i:priority
+cleardictstack
+currentuser i*:uid i*:gid
+setwriteblock b:flag
+currentwriteblock b*:flag
+machportdevice i:w i:h I:bbox:bboxSize #:bboxSize M:matrix s:host s:port s:pixelDict
+countframebuffers i*:count
+framebuffer i:index i:nameLen C*:name:nameLen i*:slot i*:unit i*:ROMid i*:x i*:y i*:w i*:h i*:depth = $index $nameLen string framebuffer $depth $h $w $y $x $ROMid $unit $slot $name
+setframebuffertransfer
+currentframebuffertransfer
+window f:x f:y f:w f:h i:type i*:num
+termwindow i:num
+windowdevice i:num
+windowdeviceround i:num
+currentwindow i*:num
+flushgraphics
+orderwindow i:op i:otherWin i:winNum
+movewindow f:x f:y i:num
+placewindow f:x f:y f:w f:h i:win
+frontwindow i*:num
+findwindow f:x f:y i:op i:otherWin f*:lx f*:ly i*:winFound i*:didFind
+currentwindowbounds i:num f*:x f*:y f*:w f*:h
+seteventmask i:mask i:num
+currenteventmask i:num i*:mask
+setexposurecolor
+setsendexposed b:truth i:num
+setautofill b:truth i:num
+setwindowdict i:num
+currentwindowdict i:num
+currentwindowalpha i:win i*:alpha
+countscreenlist i:context i*:count
+screenlist i:context i:count I*:windows:count = $count array $context screenlist $windows
+currentdeviceinfo i:win i*:minbps i*:maxbps i*:color
+setowner i:owner i:win
+currentowner i:win i*:owner
+basetoscreen f:x f:y f*:xp f*:yp
+basetocurrent f:x f:y f*:xp f*:yp
+screentocurrent f:x f:y f*:xp f*:yp
+screentobase f:x f:y f*:xp f*:yp
+currenttoscreen f:x f:y f*:xp f*:yp
+currenttobase f:x f:y f*:xp f*:yp
+dumpwindow i:level i:win
+dumpwindows i:level i:context
+setwindowtype i:type i:win
+setwindowlevel i:level i:win
+currentwindowlevel i:win i*:level
+countwindowlist i:context i*:count
+windowlist i:context i:count I*:windows:count = $count array $context windowlist $windows
+setwindowdepthlimit i:limit i:win
+currentwindowdepthlimit i:win i*:limit
+currentwindowdepth i:win i*:depth
+setdefaultdepthlimit i:limit
+currentdefaultdepthlimit i*:limit
+setshowpageprocedure i:win
+currentshowpageprocedure
+settrackingrect f:x f:y f:w f:h b:leftreqd b:rightreqd b:in i:userData i:tNum i:gstateNum
+cleartrackingrect i:nrectnum i:gstateNum
+newinstance
+hideinstance f:x f:y f:w f:h
+setinstance b:truth
+composite f:x f:y f:w f:h i:gstateNum f:dx f:dy i:op
+compositerect f:x f:y f:w f:h i:op
+dissolve f:x f:y f:w f:h i:gstateNum f:dx f:dy f:delta
+sizeimage f:x f:y f:w f:h i*:dw i*:dh i*:depth M*:m i*:multiproc i*:numColors
+readimage
+alphaimage
+setalpha f:a
+currentalpha f*:alpha

@@ -236,7 +236,9 @@ Do not put files from NeXT media in this repository.
   shared libraries (`libsys_s.B.shlib`). Thus AppKit is not available.
   The Objective-C run time and the common classes are in libsys.
   Foundation is in `libFoundation.a` (refer to
-  [foundation.md](foundation.md)).
+  [foundation.md](foundation.md)). The Display PostScript client
+  library is in `libdpsclient.a`, but there is no connection to a window
+  server (refer to [dpsclient.md](dpsclient.md)).
 - Unwind tables (`-funwind-tables`, `-fexceptions`) do not link, because
   ld_classic cannot read the `__eh_frame` section that LLVM makes. C++
   exceptions are thus not available.
