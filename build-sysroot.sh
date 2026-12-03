@@ -91,14 +91,20 @@ for arch in "$@"; do
     libc_stdlib_random.c.o libc_stdlib_srandom.c.o
   "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
   # Each directory libsys/lib/NAME is a separate library, libNAME.a (for
-  # example libmp.a), as in NeXTSTEP.
+  # example libmp.a and libFoundation.a), as in NeXTSTEP. The Objective-C
+  # files make NeXT constant strings (class NXConstantString).
+  objcflags="-fobjc-runtime=macosx-fragile-10.0 -fno-constant-cfstrings
+    -fconstant-string-class=NXConstantString -Wno-deprecated-objc-isa-usage
+    -Wno-objc-protocol-method-implementation -Wno-objc-missing-super-calls
+    -Wno-protocol -Wno-incomplete-implementation"
   for d in "$here"/libsys/lib/*/; do
     name=$(basename "$d")
     rm -rf "$lb-$name"
     mkdir -p "$lb-$name"
-    for src in "$d"*.c; do
-      "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror -c "$src" \
-        -o "$lb-$name/$(basename "$src").o"
+    for src in "$d"*.c "$d"*.m; do
+      [ -f "$src" ] || continue
+      "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror $objcflags \
+        -c "$src" -o "$lb-$name/$(basename "$src").o"
     done
     rm -f "$root/usr/lib/lib$name.a"
     "$BIN/llvm-ar" rcs "$root/usr/lib/lib$name.a" "$lb-$name"/*.o

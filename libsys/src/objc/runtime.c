@@ -38,6 +38,13 @@ extern id _objc_msgForward(id self, SEL sel, ...);
 /* The selector forward:: for _objc_msgForward. */
 SEL __objc_forward_sel;
 
+/* The class of the constant strings (@"..."). clang puts the address of
+ * _NXConstantStringClassReference in the isa of each string, in the
+ * section __OBJC,__cstring_object. __objc_load changes it to the class
+ * NXConstantString (in libFoundation), if the program has it. */
+struct objc_class _NXConstantStringClassReference;
+static Class constant_string_class;
+
 static NXHashTable *class_table;
 static int loaded;
 static int (*class_handler)(const char *name);
@@ -284,6 +291,14 @@ __objc_load(void)
         if (c)
             crefs[i] = (char *)c;
     }
+    constant_string_class = find_class("NXConstantString");
+    if (constant_string_class) {
+        Class *strs = (Class *)getsectdata("__OBJC", "__cstring_object", &size);
+        /* Each constant string is {isa, characters, length}. */
+        for (i = 0; strs && i + 2 < size / (int)sizeof(Class); i += 3)
+            if (strs[i] == &_NXConstantStringClassReference)
+                strs[i] = constant_string_class;
+    }
     protocol_class = find_class("Protocol");
     protos = (struct objc_protocol *)getsectdata("__OBJC", "__protocol", &size);
     for (i = 0; protos && i < size / (int)sizeof(*protos); i++) {
@@ -372,6 +387,14 @@ __objc_msg_lookup(Class cls, SEL sel)
 
     if (!loaded)
         __objc_load();
+    if (cls == &_NXConstantStringClassReference) {
+        /* A constant string that the program uses before the run time
+         * loads (msg.S read its isa before __objc_load). */
+        if (!constant_string_class)
+            __objc_error(nil, "the program has no class NXConstantString (link with "
+                              "-lFoundation)");
+        cls = constant_string_class;
+    }
     if (!CLS_GETINFO(cls, CLS_INITIALIZED)) {
         Class target = ISMETA(cls) ? find_class(cls->name) : cls;
         if (target)

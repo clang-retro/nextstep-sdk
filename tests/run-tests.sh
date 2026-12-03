@@ -3,8 +3,9 @@
 # Copyright (c) 2026 clang-retro contributors
 #
 # Build the examples for NeXTSTEP on m68k and i386 (hello, abitest,
-# systest, rpctest, mptest, kittest, machtest and objctest) and run them in
-# nextstep-run.py (a unicorn emulator for static NeXTSTEP programs).
+# systest, rpctest, mptest, kittest, machtest, objctest and
+# foundationtest) and run them in nextstep-run.py (a unicorn emulator
+# for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
 #
@@ -109,6 +110,15 @@ for arch in $ARCHS; do
     check "objctest-$arch" 0 "objctest: " "./objctest-$arch"
   else
     bad "build objctest-$arch"
+  fi
+  # Foundation uses NeXT constant strings (class NXConstantString).
+  if $CC $flags -fobjc-runtime=macosx-fragile-10.0 -fno-constant-cfstrings \
+    -fconstant-string-class=NXConstantString -O2 "$here/examples/foundationtest.m" \
+    -lFoundation -o "$out/foundationtest-$arch"; then
+    ok "build foundationtest-$arch"
+    check "foundationtest-$arch" 0 "foundationtest: " "./foundationtest-$arch"
+  else
+    bad "build foundationtest-$arch"
   fi
   if [ -n "$CONSOLEUI_SRC" ]; then
     # The consoleui terminal tests, with the libraries in the sysroot.
