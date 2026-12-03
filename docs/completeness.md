@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 35%** (1200 of 3433 symbols). The value is the same for
+**Completeness: 63%** (2176 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -34,8 +34,8 @@ the first directory in alphabetical order.
 
 A symbol is supplied when an archive or an object in the sysroot's
 `usr/lib` defines it as an external symbol. These are `crt0.o`,
-`libc.a` (picolibc and libsys), `libm.a` and
-`libclang_rt.builtins.a`.
+`libc.a` (picolibc and libsys), `libm.a`, `libFoundation.a`,
+`libdpsclient.a` and `libclang_rt.builtins.a`.
 
 The completeness is the number of supplied symbols divided by the number
 of reference symbols, rounded to the nearest whole percent. Each symbol
@@ -48,14 +48,14 @@ NeXT's function.
 
 ## Result
 
-Measured on 3 December 2026 with clang-retro/llvm `e192ae54a7c1`,
+Measured on 3 December 2026 with clang-retro/llvm `f430c458e1ed`,
 clang-retro/picolibc `bacb623466` and this repository's
 `build-sysroot.sh` (with libsys, and with clang-retro/consoleui for
 the curses library).
 
 | Area | Symbols | Supplied | Coverage |
 |---|---:|---:|---:|
-| `dpsclient` | 976 | 0 | 0% |
+| `dpsclient` | 976 | 976 | 100% |
 | `bsd` | 572 | 559 | 98% |
 | `ri` | 358 | 0 | 0% |
 | `appkit` | 290 | 0 | 0% |
@@ -87,7 +87,7 @@ the curses library).
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **1200** | **35%** |
+| **Total** | **3433** | **2176** | **63%** |
 
 These are the gaps:
 
@@ -136,8 +136,14 @@ These are the gaps:
   the scanner, `NSLog`, the property lists, the paths, the dates, the
   time zones, the archivers, the notifications and `NSBundle`. Refer to
   [foundation.md](foundation.md).
+- `dpsclient`: `libdpsclient.a` supplies all the names: the PS and DPS
+  wraps of all the operators, the contexts, the stream contexts, the
+  binary object sequences, the user names, the user objects, the user
+  paths and the event loop. There is no window server: the functions
+  that connect to a window server report `dps_err_cantConnect`. Refer to
+  [dpsclient.md](dpsclient.md).
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
-  libraries (AppKit, Display PostScript and the other kits). The SDK does not supply them. Refer to the
+  libraries (AppKit and the other kits). The SDK does not supply them. Refer to the
   known limits in [nextstep.md](nextstep.md).
 
 ## Measure again

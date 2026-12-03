@@ -24,7 +24,8 @@
 #   OUT/ARCH-next-nextstep/usr/include/  picolibc's headers and the
 #                                        headers of libsys
 #   OUT/ARCH-next-nextstep/usr/lib/      crt0.o, libc.a (picolibc and
-#                                        libsys), libm.a, libmp.a
+#                                        libsys), libm.a, libmp.a,
+#                                        libFoundation.a, libdpsclient.a
 #                                        and libclang_rt.builtins.a
 #
 # libsys (libsys/ in this repository) is the NeXTSTEP system layer: the
@@ -91,7 +92,7 @@ for arch in "$@"; do
     libc_stdlib_random.c.o libc_stdlib_srandom.c.o
   "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
   # Each directory libsys/lib/NAME is a separate library, libNAME.a (for
-  # example libmp.a and libFoundation.a), as in NeXTSTEP. The Objective-C
+  # example libmp.a, libFoundation.a and libdpsclient.a), as in NeXTSTEP. The Objective-C
   # files make NeXT constant strings (class NXConstantString).
   objcflags="-fobjc-runtime=macosx-fragile-10.0 -fno-constant-cfstrings
     -fconstant-string-class=NXConstantString -Wno-deprecated-objc-isa-usage

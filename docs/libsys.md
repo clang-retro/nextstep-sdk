@@ -242,6 +242,9 @@ C functions of `libm.a`. Use `rpow` and `m_in`.
 `libFoundation.a` (`-lFoundation`, headers in `foundation/`) is the
 Foundation library. Refer to [foundation.md](foundation.md).
 
+`libdpsclient.a` (`-ldpsclient`, headers in `dpsclient/`) is the
+Display PostScript client library. Refer to [dpsclient.md](dpsclient.md).
+
 ## Profiling
 
 `monstartup(low, high)` starts the count of the program counter (with
