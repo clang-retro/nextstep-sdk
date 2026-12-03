@@ -438,7 +438,7 @@ class_conforms(Class cls, Protocol *proto)
 }
 
 /* The run time sends forward:: for a message that no method answers. */
-- forward:(SEL)aSelector:(marg_list)args
+- forward:(SEL)aSelector :(marg_list)args
 {
     (void)args;
     [self doesNotRecognizeSelector:aSelector];
