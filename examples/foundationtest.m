@@ -5,12 +5,16 @@
  * it with -fno-constant-cfstrings -fconstant-string-class=NXConstantString
  * and -lFoundation.
  */
+#import <foundation/NSArchiver.h>
 #import <foundation/NSArray.h>
 #import <foundation/NSAutoreleasePool.h>
+#import <foundation/NSBundle.h>
 #import <foundation/NSCharacterSet.h>
 #import <foundation/NSData.h>
+#import <foundation/NSDate.h>
 #import <foundation/NSDictionary.h>
 #import <foundation/NSException.h>
+#import <foundation/NSNotification.h>
 #import <foundation/NSObjCRuntime.h>
 #import <foundation/NSPathUtilities.h>
 #import <foundation/NSScanner.h>
@@ -18,7 +22,9 @@
 #import <foundation/NSUtilities.h>
 #import <foundation/NSValue.h>
 #include <stdio.h>
+#include <streams/streams.h>
 #include <string.h>
+#include <unistd.h>
 
 static int checks, failures;
 
@@ -316,6 +322,256 @@ check_paths(void)
     CHECK([NSUserName() length] > 0);
 }
 
+/* Put the big-endian 32-bit value v at b. */
+static void
+put_be32(unsigned char *b, long v)
+{
+    b[0] = (unsigned char)(v >> 24);
+    b[1] = (unsigned char)(v >> 16);
+    b[2] = (unsigned char)(v >> 8);
+    b[3] = (unsigned char)v;
+}
+
+/* Write a tzfile(5) file for US Eastern time in 2026 (EDT from 8 March
+ * to 1 November) and return its full path. */
+static NSString *
+write_zone_file(void)
+{
+    unsigned char b[44 + 2 * 4 + 2 + 2 * 6 + 8];
+    char dir[512];
+    FILE *f;
+    memset(b, 0, sizeof(b));
+    memcpy(b, "TZif", 4);
+    put_be32(b + 32, 2); /* transitions */
+    put_be32(b + 36, 2); /* types */
+    put_be32(b + 40, 8); /* abbreviation characters */
+    put_be32(b + 44, 1772953200L);
+    put_be32(b + 48, 1793512800L);
+    b[52] = 1;
+    b[53] = 0;
+    put_be32(b + 54, -18000L); /* EST */
+    b[58] = 0;
+    b[59] = 0;
+    put_be32(b + 60, -14400L); /* EDT */
+    b[64] = 1;
+    b[65] = 4;
+    memcpy(b + 66, "EST\0EDT\0", 8);
+    f = fopen("foundationtest.tz", "wb");
+    if (!f)
+        return nil;
+    fwrite(b, 1, sizeof(b), f);
+    fclose(f);
+    if (!getcwd(dir, sizeof(dir)))
+        return nil;
+    return [NSString stringWithFormat:@"%s/foundationtest.tz", dir];
+}
+
+/* Test dates, calendar dates and time zones. */
+static void
+check_dates(void)
+{
+    NSTimeZone *gmt = [NSTimeZone timeZoneWithName:@"GMT"];
+    NSTimeZone *plus9 = [NSTimeZone timeZoneForSecondsFromGMT:9 * 3600];
+    NSDate *ref = [NSDate dateWithTimeIntervalSinceReferenceDate:0];
+    NSDate *later = [ref addTimeInterval:90];
+    NSCalendarDate *c, *d;
+    NSString *path;
+    NSTimeZone *ny;
+
+    CHECK([later timeIntervalSinceDate:ref] == 90);
+    CHECK([ref compare:later] == NSOrderedAscending);
+    CHECK([ref earlierDate:later] == ref && [ref laterDate:later] == later);
+    CHECK([[NSDate date] timeIntervalSinceReferenceDate] > 8e8);
+    CHECK([[NSDate distantFuture] compare:[NSDate date]] == NSOrderedDescending);
+    CHECK(is([ref descriptionWithCalendarFormat:nil timeZone:gmt], "2001-01-01 00:00:00 +0000"));
+    CHECK(is([ref descriptionWithCalendarFormat:@"%a %d %b %Y %H:%M %z" timeZone:plus9],
+             "Mon 01 Jan 2001 09:00 +0900"));
+    c = [NSCalendarDate dateWithYear:2000 month:2 day:29 hour:13 minute:5 second:7 timeZone:gmt];
+    CHECK([c yearOfCommonEra] == 2000 && [c monthOfYear] == 2 && [c dayOfMonth] == 29);
+    CHECK([c hourOfDay] == 13 && [c minuteOfHour] == 5 && [c secondOfMinute] == 7);
+    CHECK([c dayOfWeek] == 2 && [c dayOfYear] == 60);
+    CHECK([c timeIntervalSinceReferenceDate] == -26477693.0);
+    CHECK(is([c description], "2000-02-29 13:05:07 +0000"));
+    CHECK(is([c descriptionWithCalendarFormat:@"%B %j %I %p %y %%"], "February 060 01 PM 00 %"));
+    d = [c addYear:0 month:12 day:1 hour:0 minute:0 second:0];
+    CHECK(is([d description], "2001-03-02 13:05:07 +0000"));
+    d = [NSCalendarDate dateWithString:@"Tue, 4 Jul 1995 18:30"
+                        calendarFormat:@"%a, %d %b %Y %H:%M"];
+    CHECK(d != nil && [d monthOfYear] == 7 && [d dayOfMonth] == 4 && [d hourOfDay] == 18);
+    CHECK([NSCalendarDate dateWithString:@"nonsense" calendarFormat:@"%Y-%m-%d"] == nil);
+    d = [[[NSCalendarDate alloc] initWithString:@"1999-12-31 23:59:59 -0500"] autorelease];
+    CHECK(is([d descriptionWithCalendarFormat:nil timeZone:gmt], "2000-01-01 04:59:59 +0000"));
+    CHECK([[[[NSDate alloc] initWithString:@"2001-01-01 00:00:10 +0000"] autorelease]
+              timeIntervalSinceReferenceDate] == 10);
+    CHECK([[[NSTimeZone timeZoneWithAbbreviation:@"JST"] timeZoneDetailForDate:ref]
+              timeZoneSecondsFromGMT] == 32400);
+    CHECK(is([[NSTimeZone abbreviationDictionary] objectForKey:@"PST"], "US/Pacific"));
+    CHECK([[NSTimeZone timeZoneArray] count] > 3);
+
+    path = write_zone_file();
+    ny = path ? [NSTimeZone timeZoneWithName:path] : nil;
+    CHECK(ny != nil && [[ny timeZoneDetailArray] count] == 2);
+    d = [NSCalendarDate dateWithYear:2026 month:7 day:4 hour:12 minute:0 second:0 timeZone:ny];
+    CHECK(is([d description], "2026-07-04 12:00:00 -0400"));
+    CHECK([[d timeZoneDetail] isDaylightSavingTimeZone]);
+    CHECK(is([[d timeZoneDetail] timeZoneAbbreviation], "EDT"));
+    d = [NSCalendarDate dateWithYear:2026 month:12 day:4 hour:12 minute:0 second:0 timeZone:ny];
+    CHECK(is([d descriptionWithCalendarFormat:@"%H:%M %Z"], "12:00 EST"));
+    [NSTimeZone setDefaultTimeZone:gmt];
+    CHECK(is([[NSTimeZone localTimeZone] timeZoneName], "GMT"));
+    unlink("foundationtest.tz");
+}
+
+/* A class that archives a name and a back pointer. */
+@interface Node : NSObject {
+  @public
+    NSString *name;
+    Node *parent;
+    NSMutableArray *children;
+}
+@end
+
+@implementation Node
+/* Initialize the node with the name. */
+- initWithName:(NSString *)n
+{
+    name = [n copy];
+    children = [[NSMutableArray alloc] init];
+    return self;
+}
+
+/* Release the name and the children. */
+- (void)dealloc
+{
+    [name release];
+    [children release];
+    [super dealloc];
+}
+
+/* Write the name, the parent (only if it is in the archive) and the
+ * children. */
+- (void)encodeWithCoder:(NSCoder *)c
+{
+    [c encodeObject:name];
+    [c encodeConditionalObject:parent];
+    [c encodeObject:children];
+}
+
+/* Read the name, the parent and the children. */
+- initWithCoder:(NSCoder *)c
+{
+    name = [[c decodeObject] retain];
+    parent = [c decodeObject];
+    children = [[c decodeObject] retain];
+    return self;
+}
+@end
+
+/* Test the archiver and the unarchiver. */
+static void
+check_archives(void)
+{
+    NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    NSData *data;
+    id back;
+    Node *root = [[[Node alloc] initWithName:@"root"] autorelease];
+    Node *kid = [[[Node alloc] initWithName:@"kid"] autorelease];
+    Node *r2, *k2;
+    NSRange range = {4, 5};
+    NXStream *m;
+    NXTypedStream *ts;
+
+    [d setObject:@"text" forKey:@"string"];
+    [d setObject:[NSNumber numberWithDouble:2.5] forKey:@"double"];
+    [d setObject:[NSNumber numberWithInt:-7] forKey:@"int"];
+    [d setObject:[NSArray arrayWithObjects:@"a", [NSData dataWithBytes:"\0\1" length:2], nil]
+          forKey:@"array"];
+    [d setObject:[NSValue value:&range withObjCType:@encode(NSRange)] forKey:@"range"];
+    [d setObject:[NSDate dateWithTimeIntervalSinceReferenceDate:1234.5] forKey:@"date"];
+    [d setObject:[NSMutableString stringWithCString:"mutable"] forKey:@"mutable"];
+    data = [NSArchiver archivedDataWithRootObject:d];
+    CHECK(data != nil && [data length] > 10);
+    back = [NSUnarchiver unarchiveObjectWithData:data];
+    CHECK([back isEqual:d]);
+    CHECK([[back objectForKey:@"mutable"] isKindOfClass:[NSMutableString class]]);
+    CHECK(![[back objectForKey:@"string"] isKindOfClass:[NSMutableString class]]);
+    CHECK([[back objectForKey:@"int"] intValue] == -7);
+    CHECK(strcmp([[back objectForKey:@"range"] objCType], @encode(NSRange)) == 0);
+
+    /* A shared object stays shared, and a conditional object that is not
+     * in the archive becomes nil. */
+    kid->parent = root;
+    [root->children addObject:kid];
+    [root->children addObject:kid];
+    r2 = [NSUnarchiver unarchiveObjectWithData:[NSArchiver archivedDataWithRootObject:root]];
+    CHECK(is(r2->name, "root") && [r2->children count] == 2);
+    k2 = [r2->children objectAtIndex:0];
+    CHECK(k2 == [r2->children objectAtIndex:1] && k2->parent == r2);
+    k2 = [NSUnarchiver unarchiveObjectWithData:[NSArchiver archivedDataWithRootObject:kid]];
+    CHECK(is(k2->name, "kid") && k2->parent == nil);
+
+    /* NXWriteNSObject and NXReadNSObject in a typed stream. */
+    m = NXOpenMemory(NULL, 0, NX_READWRITE);
+    ts = NXOpenTypedStream(m, NX_WRITEONLY);
+    NXWriteNSObject(ts, [NSArray arrayWithObjects:@"x", @"y", nil]);
+    NXCloseTypedStream(ts);
+    NXSeek(m, 0, NX_FROMSTART);
+    ts = NXOpenTypedStream(m, NX_READONLY);
+    back = NXReadNSObject(ts);
+    NXCloseTypedStream(ts);
+    NXCloseMemory(m, NX_FREEBUFFER);
+    CHECK(is([back componentsJoinedByString:@","], "x,y"));
+}
+
+/* An observer that counts its notifications. */
+@interface Watcher : NSObject {
+  @public
+    int count;
+    id last;
+}
+@end
+
+@implementation Watcher
+/* Count the notification. */
+- (void)note:(NSNotification *)n
+{
+    count++;
+    last = [n notificationObject];
+}
+@end
+
+/* Test notifications and bundles. */
+static void
+check_notifications(void)
+{
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    Watcher *all = [[Watcher alloc] init], *one = [[Watcher alloc] init];
+    id sender = @"sender";
+    NSBundle *b = [NSBundle mainBundle];
+
+    [nc addObserver:all selector:@selector(note:) notificationName:nil object:nil];
+    [nc addObserver:one selector:@selector(note:) notificationName:@"Ping" object:sender];
+    [nc postNotificationName:@"Ping" object:sender];
+    [nc postNotificationName:@"Ping" object:nil];
+    [nc postNotificationName:@"Pong" object:sender];
+    CHECK(all->count == 3 && one->count == 1 && one->last == sender);
+    [nc removeObserver:one notificationName:@"Ping" object:sender];
+    [nc postNotificationName:@"Ping" object:sender];
+    CHECK(one->count == 1 && all->count == 4);
+    [nc removeObserver:all];
+    [nc postNotificationName:@"Ping" object:sender];
+    CHECK(all->count == 4);
+    CHECK(is([[NSNotification notificationWithName:@"N" object:nil] notificationName], "N"));
+    [all release];
+    [one release];
+
+    CHECK(b != nil && [[b bundlePath] length] > 0);
+    CHECK([b pathForResource:@"no-such-file" ofType:@"txt"] == nil);
+    CHECK(is([b localizedStringForKey:@"Key" value:@"Value" comment:nil], "Value"));
+    CHECK(is([b localizedStringForKey:@"Key" value:nil comment:nil], "Key"));
+    CHECK([b classNamed:@"Watcher"] == [Watcher class]);
+}
+
 /* Run the tests and print the result. */
 int
 main(void)
@@ -330,6 +586,9 @@ main(void)
     check_exceptions();
     check_plists();
     check_paths();
+    check_dates();
+    check_archives();
+    check_notifications();
     NSLog(@"foundationtest: NSLog writes %@", @"this line");
     [pool release];
     printf("foundationtest: %d of %d checks passed\n", checks - failures, checks);

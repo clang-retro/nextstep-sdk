@@ -10,7 +10,9 @@
 #import <foundation/NSArray.h>
 #import <foundation/NSAutoreleasePool.h>
 #import <foundation/NSCharacterSet.h>
+#import <foundation/NSCoder.h>
 #import <foundation/NSData.h>
+#import <foundation/NSDate.h>
 #import <foundation/NSDictionary.h>
 #import <foundation/NSException.h>
 #import <foundation/NSObjCRuntime.h>
@@ -78,6 +80,10 @@ void _NSRaise(NSString *name, const char *format, ...) __attribute__((noreturn))
 /* Return a buffer of size bytes that is freed when the current
  * autorelease pool is released. */
 void *_NSAutoreleasedBuffer(unsigned size);
+
+/* Find the size and the alignment of the Objective-C type encoding at
+ * *t, and move *t after it. Return 0 for a type that is not known. */
+unsigned _NSTypeSize(const char **t, unsigned *align);
 
 /* The map from Latin-1 / the default C string encoding to Unicode is
  * the identity for 0 to 255. */

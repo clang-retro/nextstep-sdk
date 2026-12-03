@@ -38,8 +38,8 @@
 
 /* Find the size and the alignment of the type at *t, and move *t after
  * it. Return 0 for a type that is not known. */
-static unsigned
-type_size(const char **t, unsigned *align)
+unsigned
+_NSTypeSize(const char **t, unsigned *align)
 {
     const char *p = *t;
     unsigned size = 0, a = 1;
@@ -80,13 +80,13 @@ type_size(const char **t, unsigned *align)
         p++;
         {
             unsigned ia;
-            type_size(&p, &ia);
+            _NSTypeSize(&p, &ia);
         }
         size = a = 4;
         break;
     case '[': {
         unsigned n = (unsigned)strtoul(p + 1, (char **)&p, 10), es;
-        es = type_size(&p, &a);
+        es = _NSTypeSize(&p, &a);
         size = n * es;
         if (*p == ']')
             p++;
@@ -102,7 +102,7 @@ type_size(const char **t, unsigned *align)
         if (*p == '=')
             p++;
         while (*p && *p != close) {
-            unsigned ma, ms = type_size(&p, &ma);
+            unsigned ma, ms = _NSTypeSize(&p, &ma);
             if (!ms)
                 return 0;
             if (ma > MAX_ALIGN)
@@ -135,7 +135,7 @@ type_size(const char **t, unsigned *align)
 + (NSValue *)value:(const void *)value withObjCType:(const char *)type
 {
     const char *t = type;
-    unsigned a, n = type_size(&t, &a);
+    unsigned a, n = _NSTypeSize(&t, &a);
     if (!n)
         _NSRaise(NSInvalidArgumentException, "value:withObjCType: type %s is not known",
                  type ? type : "(null)");

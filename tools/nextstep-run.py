@@ -191,6 +191,10 @@ class Machine:
             self.uc.reg_write(M.UC_M68K_REG_A7, self.sp)
         else:
             self.uc.reg_write(X.UC_X86_REG_ESP, self.sp)
+            # The kernel starts each process with the FPU state of
+            # fninit: 64-bit precision, round to nearest, all exceptions
+            # masked. The unicorn default (0) is 24-bit precision.
+            self.uc.reg_write(X.UC_X86_REG_FPCW, 0x037F)
         try:
             self.uc.emu_start(self.entry, 0xFFFFFFFF)
         except Exit as e:

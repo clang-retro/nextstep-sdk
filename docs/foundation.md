@@ -37,12 +37,20 @@ The headers are in `foundation/` (lowercase), as in NEXTSTEP 3.3:
 | `NSRange.h` | `NSRange`, `NSMaxRange`, `NSLocationInRange`, `NSUnionRange`, `NSIntersectionRange`, `NSStringFromRange` |
 | `NSUtilities.h` | `NSLog`, `NSLogv`, `NSEnumerator`, the property list parser and the `Object` compatibility methods |
 | `NSPathUtilities.h` | The path methods of `NSString`, `NSHomeDirectory`, `NSHomeDirectoryForUser`, `NSUserName` |
+| `NSDate.h` | `NSDate`, `NSCalendarDate`, `NSTimeZone`, `NSTimeZoneDetail` |
+| `NSCoder.h` | `NSCoder` |
+| `NSArchiver.h` | `NSArchiver`, `NSUnarchiver`, `NXWriteNSObject`, `NXReadNSObject` |
+| `NSNotification.h` | `NSNotification`, `NSNotificationCenter` |
+| `NSBundle.h` | `NSBundle` |
 
-The SDK does not supply these parts of the NEXTSTEP 3.3 Foundation
-yet: `NSDate`, `NSCalendarDate`, `NSTimeZone`, `NSTimeZoneDetail`,
-`NSCoder`, `NSArchiver`, `NSUnarchiver`, `NSNotification`,
-`NSNotificationCenter`, `NSBundle`, `NXReadNSObject` and
-`NXWriteNSObject`.
+The library supplies all the classes and functions of the NEXTSTEP 3.3
+Foundation.
+
+`libFoundation.a` is a static library. The linker adds an object file
+only when the program uses a symbol in it. Some files contain only
+categories (for example the `NSCoding` methods and the path methods).
+`NSObject` refers to these files, thus each program that uses
+Foundation gets all the methods.
 
 ## How constant strings work
 
@@ -151,9 +159,96 @@ password file.
 message to the standard error. It adds a new line if the message does
 not end with one. It writes `?` for a character above 255.
 
+## Dates and time zones
+
+A date is a `double`: the number of seconds from the reference date, 1
+January 2001 00:00:00 GMT. The calendar calculations use the
+proleptic Gregorian calendar.
+
+`NSCalendarDate` uses these conversions in `descriptionWithCalendarFormat:`
+and in `dateWithString:calendarFormat:`:
+
+| Conversion | Value |
+|---|---|
+| `%a`, `%A` | The name of the day of the week (3 letters, or full) |
+| `%b`, `%B` | The name of the month (3 letters, or full) |
+| `%c` | The same as `%X %x` |
+| `%d`, `%m`, `%y`, `%Y` | The day (01-31), the month (01-12), the year in 2 digits, the full year |
+| `%H`, `%I`, `%p` | The hour (00-23), the hour (01-12), `AM` or `PM` |
+| `%M`, `%S` | The minute and the second (00-59) |
+| `%j`, `%w` | The day of the year (001-366), the day of the week (0-6, Sunday is 0) |
+| `%x`, `%X` | The same as `%m/%d/%y`, the same as `%H:%M:%S` |
+| `%z`, `%Z` | The offset from GMT (`+HHMM`), the abbreviation of the time zone |
+| `%%` | The character `%` |
+
+The default format is `%Y-%m-%d %H:%M:%S %z`. When the parser reads
+`%y`, the values 70 to 99 are the years 1970 to 1999, and the values 00
+to 69 are the years 2000 to 2069. A space in the format agrees with
+zero or more spaces in the text.
+
+A time zone is one of these:
+
+- A fixed offset from GMT (`timeZoneForSecondsFromGMT:`). It is also an
+  `NSTimeZoneDetail`.
+- A time zone from a file in tzfile(5) format. `timeZoneWithName:` reads
+  the file `/etc/zoneinfo/NAME`, then `/usr/share/zoneinfo/NAME`. A
+  name that starts with `/` is a full path. The SDK reads only the
+  32-bit part of the file. After the last change in the file, the last
+  detail stays in effect.
+- The local time zone (`localTimeZone`). It sends each message to the
+  current default time zone.
+
+The first call of `defaultTimeZone` reads the file in `$TZFILE`, or the
+zone that `$TZ` names, or `/etc/zoneinfo/localtime`. If there is no
+file, the default time zone is GMT.
+
+`abbreviationDictionary` has a small table of known abbreviations (for
+example `GMT`, `CET`, `JST`, `EST` and `PST`).
+`timeZoneWithAbbreviation:` uses the file of the region if the system
+has it. Otherwise, it gives a fixed offset.
+
+## Archives
+
+`NSArchiver` writes a graph of objects to an `NSMutableData`.
+`NSUnarchiver` reads it again. The archive format is the SDK's own
+format. It is not compatible with the archives of NeXT's Foundation.
+Refer to the comment at the start of `NSArchiver.m` for the format.
+
+- An object that the graph contains two times is written one time. The
+  second write is a reference.
+- `encodeRootObject:` writes the graph in two passes. An object that
+  only `encodeConditionalObject:` writes becomes `nil`. Outside
+  `encodeRootObject:`, `encodeConditionalObject:` writes the object.
+- A class cluster writes its public class. For example, an `NSString`
+  is read as an `NSString` and an `NSMutableArray` as an
+  `NSMutableArray`.
+- `encodePropertyList:` writes the text of the property list.
+- `NXWriteNSObject` writes the archive into a typed stream as a length
+  and an array of bytes. `NXReadNSObject` reads it.
+- `encodeNXObject:` and `decodeNXObject` write and read an object of the
+  class `Object` with the typed stream functions.
+
+## Notifications
+
+`NSNotificationCenter` keeps a list of observations. It does not retain
+the observers or the objects. You must remove an observer before you
+release it. `postNotification:` sends the message to the observers in
+the order in which they registered. If an observer removes an
+observation while the center posts a notification, that observation
+does not get the notification.
+
+## Bundles
+
+`NSBundle` uses `NXBundle` from libsys. It does not load code, because
+the SDK makes only static programs. `bundleForClass:` returns the main
+bundle. `localizedStringForKey:value:comment:table:` reads the table
+`TABLE.strings` in the bundle (the language directories first) with
+`propertyListFromStringsFileFormat`.
+
 ## Test
 
 `examples/foundationtest.m` tests the objects, the pools, the strings,
 the arrays, the dictionaries, the data, the numbers, the character
-sets, the scanner, the exceptions, the property lists and the paths.
+sets, the scanner, the exceptions, the property lists, the paths, the
+dates, the time zones, the archives, the notifications and the bundles.
 `tests/run-tests.sh` builds it and runs it on the 68k and on the i386.
