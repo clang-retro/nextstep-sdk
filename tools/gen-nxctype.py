@@ -6,7 +6,9 @@
 Usage: tools/gen-nxctype.py [--check]
 
 The tool writes libsys/lib/appkit/nxctypetab.c: the type of each
-character, the case conversion and the ASCII text of each character.
+character, the case conversion, the ASCII text of each character and
+the default string order table (NXDefaultStringOrderTable) and the
+character categories of the English and C word tables.
 The tool uses the Unicode character database of Python. With --check,
 the tool writes nothing and fails if the file is not up to date.
 """
@@ -149,12 +151,86 @@ def c_string(s):
     return '"' + out + '"'
 
 
+def order_keys(c):
+    """Returns the sort keys of character c: (group, base, case). Groups:
+    0 control or not defined, 1 space, 2 symbol, 3 digit, 4 letter. An
+    accented letter has the base of its letter, so it sorts with it."""
+    u = code_point(c)
+    t = char_type(c)
+    if u is None or t & C:
+        return (0, c, 0)
+    if t & S:
+        return (1, c, 0)
+    a = to_ascii(c)
+    if t & (U | L) and a and a[0].isalpha():
+        return (4, ord(a[0].lower()), 0 if t & U else 1)
+    if a and len(a) == 1 and a.isdigit():
+        return (3, ord(a), 0)
+    return (2, c, 0)
+
+
+def dense_ranks(keys):
+    """Returns the rank (from 1) of each key in the sorted set of keys."""
+    order = {k: i + 1 for i, k in enumerate(sorted(set(keys)))}
+    return [order[k] for k in keys]
+
+
+def order_tables():
+    """Returns the four rows of the default string order table: primary,
+    secondary, primaryCI and secondaryCI."""
+    keys = [order_keys(c) for c in range(256)]
+    primary = dense_ranks(keys)
+    primary_ci = dense_ranks([k[:2] for k in keys])
+
+    def secondary(group):
+        """Give the characters of each group a rank in the order of their
+        codes, from 0."""
+        out = [0] * 256
+        seen = {}
+        for c in range(256):
+            g = group(c)
+            out[c] = seen.get(g, 0)
+            seen[g] = out[c] + 1
+        return out
+
+    def fold(c):
+        """The character with the case of a lowercase letter."""
+        return other_case(c) if keys[c][0] == 4 and char_type(c) & U else c
+
+    second = secondary(lambda c: primary[c])
+    second_ci = [second[fold(c)] if primary_ci[fold(c)] == primary_ci[c] else second[c]
+                 for c in range(256)]
+    return primary, second, primary_ci, second_ci
+
+
+def word_category(c, lang):
+    """Returns the word table category of character c. English: 0 space,
+    1 newline, 2 letter or digit, 3 hyphen or dash, 4 other symbol, 5
+    apostrophe. C: 0 space, 1 newline, 2 identifier character, 3 other
+    symbol."""
+    u = code_point(c)
+    if u in (0x20, 0x09, 0xA0):
+        return 0
+    if u == 0x0A:
+        return 1
+    if u is not None and (char_type(c) & (U | L | N) or (lang == 'c' and u == 0x5F)):
+        return 2
+    if lang == 'c':
+        return 3
+    if u in (0x2D, 0x2013, 0x2014):
+        return 3
+    if u in (0x27, 0x2019):
+        return 5
+    return 4
+
+
 def text():
     """Returns the text of the file."""
     out = ['/* SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception */\n',
            '/* Copyright (c) 2026 clang-retro contributors */\n',
            '/* Made by tools/gen-nxctype.py. Do not edit. */\n',
            '/* The character tables of the NeXTSTEP character set. */\n\n',
+           '#include <appkit/Text.h>\n\n',
            '/* The type bits of each character (_U, _L, _N, _S, _P, _C, _X, _B). */\n',
            'unsigned char _NX_CTypeTable_[256] = {\n']
     for i in range(0, 256, 8):
@@ -167,6 +243,22 @@ def text():
     out.append('const char *const _NXAsciiTable[256] = {\n')
     for c in range(256):
         out.append('    %s,\n' % c_string(to_ascii(c)))
+    out.append('};\n\n/* The default string order: the primary rank, the secondary rank,\n'
+               ' * and both again with no case. */\n')
+    for lang, name in (('english', '_NXEnglishCharCats'), ('c', '_NXCCharCats')):
+        out.append('/* The word table categories of the %s word tables. */\n' %
+                   ('English' if lang == 'english' else 'C'))
+        out.append('const unsigned char %s[256] = {\n' % name)
+        for i in range(0, 256, 16):
+            out.append('    ' + ', '.join('%d' % word_category(c, lang)
+                                          for c in range(i, i + 16)) + ',\n')
+        out.append('};\n\n')
+    out.append('NXStringOrderTable _NXDefaultOrderTable = {\n')
+    for row in order_tables():
+        out.append('    {\n')
+        for i in range(0, 256, 12):
+            out.append('        ' + ', '.join('%d' % v for v in row[i:i + 12]) + ',\n')
+        out.append('    },\n')
     out.append('};\n')
     return ''.join(out)
 

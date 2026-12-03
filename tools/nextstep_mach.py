@@ -37,6 +37,8 @@ BOOL = (MSG_TYPE_BOOLEAN, 32, 1, 1, 0)
 PORT = (MSG_TYPE_PORT, 32, 1, 1, 0)
 OOL_BYTES = (MSG_TYPE_BYTE, 8, None, 0, 1)
 LONG_INTS = (MSG_TYPE_INTEGER_32, 32, None, 1, 1)
+STR80 = (MSG_TYPE_STRING, 640, 1, 1, 1)     # netname_name_t
+STR128 = (MSG_TYPE_STRING, 1024, 1, 1, 1)   # name_t of the bootstrap server
 REQUESTS = {
     2021: [INT, INT, BOOL],          # vm_allocate
     2023: [INT, INT],                # vm_deallocate
@@ -62,6 +64,18 @@ REQUESTS = {
     2061: [],                        # thread_create
     2063: [],                        # thread_resume
     2619: [INT, BOOL],               # thread_priority
+    1040: [STR80, PORT, PORT],       # netname_check_in
+    1041: [STR80, STR80],            # netname_look_up
+    1042: [STR80, PORT],             # netname_check_out
+    1043: [],                        # netname_version
+    402: [STR128],                   # bootstrap_check_in
+    403: [STR128, PORT],             # bootstrap_register
+    404: [STR128],                   # bootstrap_look_up
+    405: [(MSG_TYPE_STRING, 1024, None, 0, 1)],  # bootstrap_look_up_array
+    407: [STR128],                   # bootstrap_status
+    408: [],                         # bootstrap_info
+    409: [PORT],                     # bootstrap_subset
+    410: [STR128],                   # bootstrap_create_service
 }
 VM_BASE = 0x20000000
 KERNEL_VERSION = b"nextstep-run: emulated Mach kernel"
@@ -99,6 +113,10 @@ class Mach:
         self.threads = {THREAD: {"run": True, "ctx": None, "regs": None}}
         self.current = THREAD
         self.switch = False
+        # The bootstrap server: name -> [port, active]. The name server:
+        # name -> (port, signature).
+        self.services = {}
+        self.netnames = {}
 
     # Type descriptors.
     def pack_type(self, name, size, number, inline=1, longform=0):
@@ -401,7 +419,103 @@ class Mach:
             return KERN_SUCCESS, self.long_type(MSG_TYPE_STRING, 4096, 1, 1) + data
         if mid == 2622:  # processor_set_max_priority
             return KERN_SUCCESS, b""
+        if 1040 <= mid <= 1043:
+            return self.netname(mid, v)
+        if 402 <= mid <= 410:
+            return self.bootstrap(mid, v)
         return MIG_BAD_ID, b""
+
+    @staticmethod
+    def cstr(data):
+        """Return the text of a string item."""
+        return data.split(b"\0", 1)[0].decode("latin-1")
+
+    def new_port(self):
+        """Allocate a port name with all the rights."""
+        self.next_port += 1
+        self.ports[self.next_port] = 7
+        return self.next_port
+
+    def reply_port(self, port):
+        """Return a reply item with one port."""
+        self.reply_complex = 1
+        return self.item_int(port, MSG_TYPE_PORT)
+
+    def netname(self, mid, v):
+        """Do a request of the network name service (one local host)."""
+        if mid == 1043:  # netname_version
+            return KERN_SUCCESS, self.long_type(MSG_TYPE_STRING, 640, 1, 1) + \
+                b"nextstep-run".ljust(80, b"\0")
+        name = self.cstr(v[0])
+        if mid == 1040:  # netname_check_in
+            old = self.netnames.get(name)
+            if old is not None and old[1] != v[1][0]:
+                return 1000, b""  # NETNAME_NOT_YOURS
+            self.netnames[name] = (v[2][0], v[1][0])
+            return KERN_SUCCESS, b""
+        if mid == 1041:  # netname_look_up: the host name is in v[0]
+            if name not in ("", "*", "localhost"):
+                return 1003, b""  # NETNAME_HOST_NOT_FOUND
+            entry = self.netnames.get(self.cstr(v[1]))
+            if entry is None:
+                return 1001, b""  # NETNAME_NOT_CHECKED_IN
+            return KERN_SUCCESS, self.reply_port(entry[0])
+        entry = self.netnames.get(name)  # netname_check_out
+        if entry is None:
+            return 1001, b""
+        if entry[1] != v[1][0]:
+            return 1000, b""
+        del self.netnames[name]
+        return KERN_SUCCESS, b""
+
+    def bootstrap(self, mid, v):
+        """Do a request of the bootstrap server."""
+        e = self.end
+        if mid == 408:  # bootstrap_info
+            names = b"".join(n.encode().ljust(128, b"\0") for n in self.services)
+            servers = b"".join(b"nextstep-run".ljust(128, b"\0") for n in self.services)
+            active = struct.pack(e + f"{len(self.services)}i",
+                                 *[int(x[1]) for x in self.services.values()])
+            n = len(self.services)
+            return KERN_SUCCESS, (
+                self.long_type(MSG_TYPE_STRING, 1024, n, 0) + struct.pack(e + "I", self.ool(names))
+                + self.long_type(MSG_TYPE_STRING, 1024, n, 0)
+                + struct.pack(e + "I", self.ool(servers))
+                + self.long_type(MSG_TYPE_BOOLEAN, 32, n, 0)
+                + struct.pack(e + "I", self.ool(active)))
+        if mid == 409:  # bootstrap_subset
+            return KERN_SUCCESS, self.reply_port(self.new_port())
+        if mid == 405:  # bootstrap_look_up_array
+            addr, n = v[0]
+            data = bytes(self.uc.mem_read(addr, 128 * n))
+            ports = [self.services.get(self.cstr(data[128 * i:128 * i + 128]), [0])[0]
+                     for i in range(n)]
+            return KERN_SUCCESS, (
+                self.long_type(MSG_TYPE_PORT, 32, n, 0)
+                + struct.pack(e + "I", self.ool(struct.pack(e + f"{n}i", *ports)))
+                + self.item_int(int(all(ports)), MSG_TYPE_BOOLEAN))
+        name = self.cstr(v[0])
+        svc = self.services.get(name)
+        if mid == 403:  # bootstrap_register
+            if svc is not None and svc[1]:
+                return 1101, b""  # BOOTSTRAP_NAME_IN_USE
+            self.services[name] = [v[1][0], True]
+            return KERN_SUCCESS, b""
+        if mid == 410:  # bootstrap_create_service
+            if svc is not None:
+                return 1101, b""
+            self.services[name] = [self.new_port(), False]
+            return KERN_SUCCESS, self.reply_port(self.services[name][0])
+        if svc is None:
+            return 1102, b""  # BOOTSTRAP_UNKNOWN_SERVICE
+        if mid == 402:  # bootstrap_check_in
+            if svc[1]:
+                return 1103, b""  # BOOTSTRAP_SERVICE_ACTIVE
+            svc[1] = True
+            return KERN_SUCCESS, self.reply_port(svc[0])
+        if mid == 404:  # bootstrap_look_up
+            return KERN_SUCCESS, self.reply_port(svc[0])
+        return KERN_SUCCESS, self.item_int(int(svc[1]), MSG_TYPE_BOOLEAN)  # bootstrap_status
 
 
 PORT_NULL = 0
