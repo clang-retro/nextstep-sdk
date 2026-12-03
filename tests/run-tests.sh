@@ -3,8 +3,8 @@
 # Copyright (c) 2026 clang-retro contributors
 #
 # Build the examples for NeXTSTEP on m68k and i386 (hello, abitest,
-# systest, rpctest, mptest, kittest, machtest, objctest, foundationtest
-# and dpstest) and run them in nextstep-run.py (a unicorn emulator
+# systest, rpctest, mptest, kittest, machtest, objctest, foundationtest,
+# dpstest and appkittest) and run them in nextstep-run.py (a unicorn emulator
 # for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
@@ -125,6 +125,13 @@ for arch in $ARCHS; do
     check "dpstest-$arch" 0 "dpstest: " "./dpstest-$arch"
   else
     bad "build dpstest-$arch"
+  fi
+  if $CC $flags -O2 "$here/examples/appkittest.c" -lappkit -ldpsclient \
+    -o "$out/appkittest-$arch"; then
+    ok "build appkittest-$arch"
+    check "appkittest-$arch" 0 "appkittest: " "./appkittest-$arch"
+  else
+    bad "build appkittest-$arch"
   fi
   if [ -n "$CONSOLEUI_SRC" ]; then
     # The consoleui terminal tests, with the libraries in the sysroot.
