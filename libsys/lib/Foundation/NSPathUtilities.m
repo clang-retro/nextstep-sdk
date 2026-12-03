@@ -107,6 +107,10 @@ extension_dot(const unichar *s, unsigned n)
     return -1;
 }
 
+/* NSObject.m refers to this symbol, so that the linker links this
+ * file. */
+char _NSPathUtilitiesLink;
+
 @implementation NSString (NSStringPathExtensions)
 
 /* Return the text after the last '.' of the last component, or "". */

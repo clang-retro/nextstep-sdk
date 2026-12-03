@@ -307,6 +307,12 @@ class_conforms(Class cls, Protocol *proto)
     return NO;
 }
 
+/* A static library links an object file only for a symbol that the
+ * program uses. These files hold only categories, so NSObject refers to
+ * them: a program that uses NSObject gets their methods. */
+extern char _NSCodingLink, _NSPathUtilitiesLink;
+__attribute__((used)) static char *const category_links[] = {&_NSCodingLink, &_NSPathUtilitiesLink};
+
 @implementation NSObject
 
 /* Do nothing: subclasses initialize their class here. */
@@ -438,7 +444,9 @@ class_conforms(Class cls, Protocol *proto)
 }
 
 /* The run time sends forward:: for a message that no method answers. */
+// clang-format off
 - forward:(SEL)aSelector :(marg_list)args
+// clang-format on
 {
     (void)args;
     [self doesNotRecognizeSelector:aSelector];
