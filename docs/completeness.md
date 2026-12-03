@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 33%** (1116 of 3433 symbols). The value is the same for
+**Completeness: 35%** (1188 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -48,8 +48,8 @@ NeXT's function.
 
 ## Result
 
-Measured on 2 December 2026 with clang-retro/llvm `df155d2d5`,
-clang-retro/picolibc `ffe87aab2b` and this repository's
+Measured on 3 December 2026 with clang-retro/llvm `e192ae54a7c1`,
+clang-retro/picolibc `bacb623466` and this repository's
 `build-sysroot.sh` (with libsys, and with clang-retro/consoleui for
 the curses library).
 
@@ -64,7 +64,7 @@ the curses library).
 | `objc` | 119 | 118 | 99% |
 | `netinfo` | 116 | 0 | 0% |
 | `sound` | 99 | 0 | 0% |
-| `foundation` | 84 | 0 | 0% |
+| `foundation` | 84 | 72 | 86% |
 | `g++` | 68 | 14 | 21% |
 | `mach-o` | 61 | 28 | 46% |
 | `drivers` | 42 | 0 | 0% |
@@ -87,7 +87,7 @@ the curses library).
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **1116** | **33%** |
+| **Total** | **3433** | **1188** | **35%** |
 
 These are the gaps:
 
@@ -130,9 +130,15 @@ These are the gaps:
   `IXFormatComparator`, `IXCompareStringAndUnsigneds` and
   `IXCompareUnsignedAndStrings`. It does not supply the btree
   classes.
+- `foundation`: `libFoundation.a` supplies the zones, `NSObject`, the
+  autorelease pools, the exceptions, the strings, the arrays, the
+  dictionaries, the data, the numbers, the character sets, the scanner,
+  `NSLog`, the property lists and the paths. It does not supply the
+  dates, the time zones, the archivers, the notifications, `NSBundle`,
+  `NXReadNSObject` and `NXWriteNSObject`. Refer to
+  [foundation.md](foundation.md).
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
-  libraries (AppKit, Display PostScript, Foundation and the other
-  kits). The SDK does not supply them. Refer to the
+  libraries (AppKit, Display PostScript and the other kits). The SDK does not supply them. Refer to the
   known limits in [nextstep.md](nextstep.md).
 
 ## Measure again

@@ -162,6 +162,10 @@ message to a class, the run time sends `+initialize` to the class. If
 no method answers a message, the run time sends `forward::` to the
 receiver with the selector and the address of the arguments.
 
+The run time also sets the class of each constant string
+(`__OBJC,__cstring_object`) to `NXConstantString`. Refer to
+[foundation.md](foundation.md).
+
 On the 68k, a method that returns a structure gets the address of the
 result in `a1`. On the i386, the address is the first argument on the
 stack, and the program calls `objc_msgSend_stret`. A method that returns
@@ -234,6 +238,9 @@ option:
 
 `libmp.a` does not have `pow` and `fmin`, because these names are the
 C functions of `libm.a`. Use `rpow` and `m_in`.
+
+`libFoundation.a` (`-lFoundation`, headers in `foundation/`) is the
+Foundation library. Refer to [foundation.md](foundation.md).
 
 ## Profiling
 

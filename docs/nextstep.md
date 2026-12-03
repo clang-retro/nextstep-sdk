@@ -233,9 +233,10 @@ Do not put files from NeXT media in this repository.
 ## Known limits
 
 - The SDK makes only static programs. It does not link against NeXT's
-  shared libraries (`libsys_s.B.shlib`). Thus AppKit and Foundation
-  are not available. The Objective-C run time and the common classes
-  are in libsys.
+  shared libraries (`libsys_s.B.shlib`). Thus AppKit is not available.
+  The Objective-C run time and the common classes are in libsys.
+  Foundation is in `libFoundation.a` (refer to
+  [foundation.md](foundation.md)).
 - Unwind tables (`-funwind-tables`, `-fexceptions`) do not link, because
   ld_classic cannot read the `__eh_frame` section that LLVM makes. C++
   exceptions are thus not available.
