@@ -54,6 +54,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Mach kernel calls | `src/mach/mach_user.c`, `src/mach/host_user.c` | the `task_`, `thread_`, `vm_` and `port_` calls, `unix_pid`, `task_by_unix_pid`, `netipc_listen`, `netipc_ignore`, the `xxx_` calls, and the `host_`, `processor_` and `processor_set_` calls |
 | Mach support | `src/mach/init.c`, `src/mach/mig.c`, `src/mach/error.c` | `mach_init`, `task_self_`, `bootstrap_port`, `name_server_port`, `vm_page_size`, `slot_name`, the `mig_` functions, `mach_error_string`, `mach_error`, `mach_errormsg`, `mach_exception_string`, `mach_exception`, `mach_NeXT_exception_string`, `mach_NeXT_exception` |
 | C threads | `src/mach/cthreads.c`, `src/mach/lock.S` | `cthread_init`, `cthread_fork`, `cthread_join`, `cthread_detach`, `cthread_exit`, `cthread_yield`, `cthread_abort`, `cthread_name`, `cthread_set_name`, `cthread_count`, `cthread_limit`, `cthread_set_limit`, `cthread_priority`, `cthread_max_priority`, `cthread_errno`, `cthread_set_errno_self`, `cthread_sp`, `cthread_stack_mask`, `ur_cthread_self`, `spin_lock`, `spin_unlock`, `mutex_try_lock`, `mutex_wait_lock`, `condition_wait`, `cond_signal`, `cond_broadcast`, and the macros of `mach/cthreads.h` |
+| Bootstrap and name servers | `src/servers/bootstrap.c`, `src/servers/netname.c` | the `bootstrap_` calls (`bootstrap_check_in`, `bootstrap_register`, `bootstrap_look_up`, `bootstrap_look_up_array`, `bootstrap_status`, `bootstrap_info`, `bootstrap_subset`, `bootstrap_create_service`, `bootstrap_get_unpriv_port`) and the `netname_` calls (`netname_check_in`, `netname_look_up`, `netname_check_out`, `netname_version`) |
 | Exception messages | `src/mach/exc.c`, `src/mach/exc_catch.c` | `exception_raise`, `exc_server`, a default `catch_exception_raise` |
 | Objective-C run time | `src/objc/runtime.c`, `src/objc/msg.S`, `src/objc/globals.c` | `objc_msgSend`, `objc_msgSend_stret`, `objc_msgSend_fpret`, `objc_msgSendSuper`, `objc_msgSendv`, `_objc_msgForward`, `objc_getClass` and the other `objc_` functions, the `class_`, `method_` and `sel_` functions, `NO`, `YES`, `nil` |
 | Root class and protocols | `src/objc/Object.m` | the classes `Object` and `Protocol`, the `object_` functions, `class_createInstance`, `class_createInstanceFromZone`, the hooks `_alloc`, `_copy`, `_realloc`, `_dealloc`, `_zoneAlloc`, `_zoneCopy`, `_zoneRealloc`, `_error` |
@@ -116,7 +117,11 @@ the format of Mach 2.5:
 
 `src/mach/mig.h` is a small engine that makes these messages. The
 message ids and the argument types are those of the Mach 2.5 interface
-(`mach` 2000 to 2103, `mach_host` 2600 to 2629).
+(`mach` 2000 to 2103, `mach_host` 2600 to 2629). The server calls use
+the same engine: `bootstrap` 400 to 410 on `bootstrap_port` and
+`netname` 1040 to 1043 on `name_server_port`. A name is a long-form
+string item (128 bytes for the bootstrap server, 80 bytes for the name
+server).
 
 `mach_init` runs before `main` in a program that uses `task_self_` or a
 Mach call. It gets the port of the task, the bootstrap port and the page
@@ -438,7 +443,8 @@ and of YP. `examples/kittest.c` examines
 the exceptions, the zones, the hash tables, the streams, the Mach-O
 functions and the btree comparators. `examples/machtest.c` examines the
 Mach traps, the virtual memory, port, task, thread and host calls, the
-error messages, the C threads and `exc_server`. `examples/objctest.m`
+error messages, the C threads, `exc_server`, and the bootstrap and name
+server calls (`nextstep-run.py` has a small server for both). `examples/objctest.m`
 examines the Objective-C run time, `Object`, `Protocol`, the common
 classes, the typed streams, `StreamTable`, `NXBundle` and the localized
 strings. `nextstep-run.py` runs

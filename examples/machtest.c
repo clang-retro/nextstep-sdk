@@ -9,17 +9,19 @@
 #include <mach/exc_server.h>
 #include <mach/mach.h>
 #include <mach/mach_exception.h>
+#include <servers/bootstrap.h>
+#include <servers/netname.h>
 #include <stdio.h>
 #include <string.h>
 
 static int failures, checks;
-#define CHECK(c)                                                   \
-    do {                                                           \
-        ++checks;                                                  \
-        if (!(c)) {                                                \
-            ++failures;                                            \
-            printf("FAIL line %d: %s\n", __LINE__, #c);            \
-        }                                                          \
+#define CHECK(c)                                                                                   \
+    do {                                                                                           \
+        ++checks;                                                                                  \
+        if (!(c)) {                                                                                \
+            ++failures;                                                                            \
+            printf("FAIL line %d: %s\n", __LINE__, #c);                                            \
+        }                                                                                          \
     } while (0)
 
 /* Checks the traps and the values that mach_init sets. */
@@ -92,8 +94,7 @@ test_ports(void)
     CHECK(unix_pid(task_self(), &pid) == KERN_SUCCESS && pid != 0);
 
     count = TASK_BASIC_INFO_COUNT;
-    CHECK(task_info(task_self(), TASK_BASIC_INFO, (task_info_t)&tinfo, &count) ==
-          KERN_SUCCESS);
+    CHECK(task_info(task_self(), TASK_BASIC_INFO, (task_info_t)&tinfo, &count) == KERN_SUCCESS);
     CHECK(count == TASK_BASIC_INFO_COUNT && tinfo.virtual_size != 0);
     count = 2;
     CHECK(task_info(task_self(), TASK_BASIC_INFO, (task_info_t)&tinfo, &count) ==
@@ -108,8 +109,7 @@ test_ports(void)
     CHECK(count == 4 && back[0] == 1 && back[3] == 4);
 
     count = HOST_BASIC_INFO_COUNT;
-    CHECK(host_info(host_self(), HOST_BASIC_INFO, (host_info_t)&hinfo, &count) ==
-          KERN_SUCCESS);
+    CHECK(host_info(host_self(), HOST_BASIC_INFO, (host_info_t)&hinfo, &count) == KERN_SUCCESS);
 #ifdef __m68k__
     CHECK(hinfo.cpu_type == CPU_TYPE_MC680x0);
 #else
@@ -259,6 +259,51 @@ test_exc_server(void)
     CHECK(out.RetCode == MIG_BAD_ID);
 }
 
+/* Tests the client calls of the bootstrap server and of the network name
+ * service. nextstep-run.py has a small server for both. */
+static void
+test_servers(void)
+{
+    port_t p, q, sub;
+    port_array_t ports;
+    unsigned int n, n2, n3;
+    boolean_t b;
+    name_t names[2];
+    name_array_t info, servers;
+    bool_array_t active;
+    netname_name_t version;
+
+    CHECK(bootstrap_look_up(bootstrap_port, "nx.test", &p) == BOOTSTRAP_UNKNOWN_SERVICE);
+    CHECK(bootstrap_create_service(bootstrap_port, "nx.test", &p) == KERN_SUCCESS);
+    CHECK(p != PORT_NULL);
+    CHECK(bootstrap_create_service(bootstrap_port, "nx.test", &q) == BOOTSTRAP_NAME_IN_USE);
+    CHECK(bootstrap_status(bootstrap_port, "nx.test", &b) == KERN_SUCCESS && !b);
+    CHECK(bootstrap_check_in(bootstrap_port, "nx.test", &q) == KERN_SUCCESS && q == p);
+    CHECK(bootstrap_check_in(bootstrap_port, "nx.test", &q) == BOOTSTRAP_SERVICE_ACTIVE);
+    CHECK(bootstrap_status(bootstrap_port, "nx.test", &b) == KERN_SUCCESS && b);
+    CHECK(port_allocate(task_self(), &q) == KERN_SUCCESS);
+    CHECK(bootstrap_register(bootstrap_port, "nx.other", q) == KERN_SUCCESS);
+    CHECK(bootstrap_look_up(bootstrap_port, "nx.other", &p) == KERN_SUCCESS && p == q);
+    strcpy(names[0], "nx.other");
+    strcpy(names[1], "nx.none");
+    CHECK(bootstrap_look_up_array(bootstrap_port, names, 2, &ports, &n, &b) == KERN_SUCCESS);
+    CHECK(n == 2 && ports[0] == q && ports[1] == PORT_NULL && !b);
+    CHECK(bootstrap_info(bootstrap_port, &info, &n, &servers, &n2, &active, &n3) == KERN_SUCCESS);
+    CHECK(n == 2 && n2 == 2 && n3 == 2 && strcmp(info[1], "nx.other") == 0 && active[1]);
+    CHECK(bootstrap_subset(bootstrap_port, task_self(), &sub) == KERN_SUCCESS);
+    CHECK(sub != PORT_NULL);
+    CHECK(bootstrap_get_unpriv_port(bootstrap_port, &sub) == KERN_SUCCESS && sub != PORT_NULL);
+
+    CHECK(netname_look_up(name_server_port, "", "nx.port", &p) == NETNAME_NOT_CHECKED_IN);
+    CHECK(netname_check_in(name_server_port, "nx.port", q, q) == KERN_SUCCESS);
+    CHECK(netname_look_up(name_server_port, "", "nx.port", &p) == KERN_SUCCESS && p == q);
+    CHECK(netname_look_up(name_server_port, "far", "nx.port", &p) == NETNAME_HOST_NOT_FOUND);
+    CHECK(netname_check_out(name_server_port, "nx.port", PORT_NULL) == NETNAME_NOT_YOURS);
+    CHECK(netname_check_out(name_server_port, "nx.port", q) == KERN_SUCCESS);
+    CHECK(netname_version(name_server_port, version) == KERN_SUCCESS);
+    CHECK(strcmp(version, "nextstep-run") == 0);
+}
+
 /* Runs the checks and prints the summary. */
 int
 main(void)
@@ -269,6 +314,7 @@ main(void)
     test_errors();
     test_cthreads();
     test_exc_server();
+    test_servers();
     printf("machtest: %d of %d checks passed\n", checks - failures, checks);
     return failures != 0;
 }

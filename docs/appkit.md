@@ -4,7 +4,9 @@ This document tells you about `libappkit.a`, the C functions of the
 Application Kit of the SDK. It is a new implementation of a part of the
 `appkit` API of NEXTSTEP 3.3. It does not contain code from NeXT.
 
-The library does not have the Application Kit classes yet.
+The library does not have the Application Kit classes yet. The C
+functions that need a class (for example `NXGetAlertPanel`) come with
+the class.
 
 ## Compile and link
 
@@ -28,6 +30,21 @@ use the Display PostScript client library, thus link with
 | `nextstd.h` | `MAX`, `MIN`, `ABS`, the `NX_MALLOC` macros, `NX_ASSERT` and `NXLogError` |
 | `timer.h` | `NXBeginTimer` and `NXEndTimer` |
 | `publicWraps.h` | `NXBeep`, `NXCountWindows`, `NXWindowList`, `NXSetGState`, `NXCopyCurrentGState` and the window number functions |
+| `Application.h` | `NXApp`, `NXProcessID`, the named objects, `NXUserAborted`, `NXHomeDirectory`, `NXUserName`, `NXGetWindowServerMemory` and `NXGetOrPeekEvent` |
+| `Pasteboard.h` | The pasteboard types, the pasteboard names, and the file type functions |
+| `workspaceRequest.h` | The file types of the Workspace Manager |
+| `NXSelection.h`, `NXDataLink.h` | `NXSelectionPboardType`, `NXDataLinkPboardType` and `NXDataLinkFilenameExtension` |
+| `NXDataLinkManager.h` | `NXFrameLinkRect` and `NXLinkFrameThickness` |
+| `View.h` | `NXDrawingStatus` and `NXScreenDump` |
+| `SavePanel.h` | `NXCompleteFilename` and `NXExpandFilename` |
+| `PageLayout.h` | `NXFindPaperSize` |
+| `Panel.h` | `NXRunAlertPanel` and `NXRunLocalizedAlertPanel` |
+| `Listener.h` | The remote message format, `NXPortFromName`, `NXPortNameLookup`, `NXCopyInputData`, `NXCopyOutputData`, `NXRemoteMethodFromSel`, `NXResponsibleDelegate` and the Services menu functions |
+| `Text.h` | `NXFSM`, the word tables, `NXReadWordTable`, `NXWriteWordTable`, `NXFieldFilter`, `NXEditorFilter`, `NXOrderStrings` and `NXDefaultStringOrderTable` |
+| `tiff.h` | `NXGetTIFFInfo`, `NXReadTIFF` and `NXWriteTIFF` |
+
+The headers of the classes (for example `Application.h`) have only the
+C part now. The classes come in a later release.
 
 ## Rectangles
 
@@ -140,9 +157,175 @@ the event queue after `delay` seconds, then each `period` seconds. The
 events come from `DPSGetEvent` and `DPSPeekEvent`. `NXEndTimer` removes
 the entry.
 
+## Pasteboard types
+
+The standard pasteboard types have the values of NEXTSTEP 3.3, for
+example `NXAsciiPboardType` is `"NeXT plain ascii pasteboard type"`.
+`NXCreateFilenamePboardType("tiff")` returns the unique string
+`"NXTypedFilenamePboardType:tiff"`, and
+`NXCreateFileContentsPboardType` uses the prefix
+`"NXTypedFileContentsPboardType:"`. `NXGetFileType` removes the prefix.
+`NXGetFileTypes` returns a list from `malloc` with no duplicates. Free
+the list with `free`.
+
+The file types of `workspaceRequest.h` are `""` (plain file), `"\"\""`
+(directory), `"app"`, `"'/'"` (file system) and `"'SH'"` (shell command).
+
+## Application functions
+
+- `NXNameObject` gives a name to an object for an owner. A name can
+  have one object for each owner. `NXGetNamedObject` with a `nil` owner
+  finds the name for each owner. `NXNameObject` and `NXUnnameObject`
+  return 0 on success and -1 on failure.
+- `NXHomeDirectory` and `NXUserName` use the password file. If the
+  password file does not have the user, they use `HOME` and `USER`.
+- `NXUserAborted` returns the abort flag. The event loop of the
+  `Application` class sets the flag (in a later release).
+- `NXGetWindowServerMemory` returns -1 and sets the values to 0,
+  because there is no window server.
+- `NXGetOrPeekEvent` calls `DPSGetEvent` or `DPSPeekEvent`. It returns
+  the event record, or `NULL` if there is no event. With a `NULL`
+  record, it uses a static record.
+
+## File names and paper
+
+- `NXCompleteFilename` reads the directory of the path and finds the
+  files that start with the last component. It returns the number of
+  files. The path gets the longest common prefix. If one file matches
+  and it is a directory, the path gets a `/` at the end. If the result
+  is too long for the buffer, the path does not change.
+- `NXExpandFilename` changes `~` to `HOME` (or the home directory in
+  the password file) and `~user` to the home directory of the user.
+- `NXFindPaperSize` knows `Letter`, `LetterSmall`, `Legal`, `Tabloid`,
+  `Ledger`, `Statement`, `Executive`, `Folio`, `Quarto`, `10x14`, `A3`,
+  `A4`, `A4Small`, `A5`, `B4`, `B5` and `Envelope`. The case of the name
+  is not important.
+
+## Alert panels
+
+There is no window server, thus an alert panel uses the terminal.
+`NXRunAlertPanel` writes the title and the message to the standard
+error. If the standard input is a terminal and the panel has more than
+one button, it shows the buttons with numbers. The user types a number,
+or pushes Return for the default button. If the standard input is not a
+terminal, the function returns `NX_ALERTDEFAULT`.
+`NXRunLocalizedAlertPanel` first looks up each string in the string
+table of the main bundle.
+
+`NXGetAlertPanel` and `NXFreeAlertPanel` need the `Panel` class. The
+library does not have them yet.
+
+## Remote messages and services
+
+- `NXPortFromName` asks the network name server
+  (`netname_look_up` on `name_server_port`). `NXPortNameLookup` is the
+  same, because the Workspace Manager cannot start a program here.
+- `NXCopyInputData` and `NXCopyOutputData` copy a byte-array parameter
+  of the current message of the `Listener` or `Speaker` class (in a
+  later release). They return `NULL` now.
+- `NXResponsibleDelegate` returns the delegate of the object if the
+  delegate responds to the selector, then the object if it responds,
+  else `nil`.
+- `NXSetServicesMenuItemEnabled` and `NXIsServicesMenuItemEnabled` keep
+  the disabled items in memory. `NXPerformService` returns `NO`,
+  because there is no pasteboard server.
+- The port names of the Workspace Manager (`NX_WORKSPACEREQUEST` and
+  `NX_WORKSPACEREPLY`) are `"NXWorkspace"` and `"NXWorkspaceReply"`.
+
+## Link outlines
+
+`NXFrameLinkRect` draws a frame of the width `NXLinkFrameThickness()`
+(2.0) just outside the rectangle. A destination link has a dark gray
+solid frame. A source link has a black dashed frame.
+
+## Character filters
+
+`NXFieldFilter` changes Return to `NX_RETURN`, Tab to `NX_TAB`,
+Shift-Tab to `NX_BACKTAB`, and the arrow keys (in the symbol character
+set) to `NX_LEFT`, `NX_RIGHT`, `NX_UP` and `NX_DOWN`. It changes other
+control characters and the keys with Command to 0. It keeps Backspace
+and Delete. `NXEditorFilter` keeps Return, Tab and Shift-Tab.
+
+## String order
+
+An `NXStringOrderTable` gives a primary rank and a secondary rank to
+each character, with case and with no case. `NXOrderStrings` first
+compares the primary ranks. If they are the same, it compares the
+secondary ranks. A shorter string comes first.
+
+The default table puts control characters first, then spaces, symbols,
+digits and letters. An accented letter has the primary rank of its
+letter, and comes after it in the secondary rank. With case, an
+uppercase letter comes before its lowercase letter.
+`tools/gen-nxctype.py` makes the table.
+
+## Word tables
+
+A word table is a state machine (`NXFSM`). A state is an array of
+transitions, one for each character category. A transition with a
+`NULL` `next` ends the word: `delta` gives the characters to put back,
+and `token` tells if the word is a newline (< 0), text (0) or spaces
+(> 0).
+
+| Table | Categories | Words |
+|---|---|---|
+| `NXEnglishBreakTable` | 6 | Text, spaces or a newline. A word ends after a hyphen or a dash. |
+| `NXEnglishNoBreakTable` | 6 | The same, but a hyphen does not end a word. |
+| `NXEnglishClickTable` | 6 | Letters and digits, with an apostrophe in the word (`don't`). Each symbol is a word. |
+| `NXCBreakTable` | 4 | All the characters up to a space. |
+| `NXCClickTable` | 4 | An identifier (letters, digits and `_`). Each symbol is a word. |
+
+The English categories are 0 space, 1 newline, 2 letter or digit, 3
+hyphen or dash, 4 other symbol and 5 apostrophe. The C categories are 0
+space, 1 newline, 2 identifier character and 3 other symbol. The smart
+tables are strings of the characters that are equal to a space for
+smart cut and paste.
+
+`NXWriteWordTable` writes the tables in this format (big-endian
+numbers). The format is not the same as NeXT's format.
+
+| Item | Size |
+|---|---|
+| `NXWT` | 4 bytes |
+| Version (1), character wrap (0 or 1), two zero bytes | 4 bytes |
+| Left smart table: length, then the characters | 4 bytes + length |
+| Right smart table: length, then the characters | 4 bytes + length |
+| Categories | 256 bytes |
+| Break table: count, then for each entry the index of `next` (-1 for `NULL`), then `delta` and `token` | 4 + 8 x count bytes |
+| Click table: the same | 4 + 8 x count bytes |
+
+`NXReadWordTable` raises `NX_wordTablesRead` if the data is not
+correct. `NXWriteWordTable` raises `NX_wordTablesWrite` if a table is
+`NULL`.
+
+## TIFF
+
+`NXGetTIFFInfo` and `NXReadTIFF` read the stream from its current
+position to the end. They know big-endian and little-endian files, 1,
+2, 4 and 8 bits per sample, 1 to 5 samples per pixel, meshed and planar
+data, and the compressions none, PackBits and LZW (with the horizontal
+predictor for 8-bit samples). Other files give an error in
+`info->error`. The photometric interpretation changes to
+`photoInterp`:
+
+| TIFF value | `photoInterp` |
+|---|---|
+| 0 (0 is white) | 0 |
+| 1 (0 is black) | `NX_MONOTONICMASK` |
+| 2 (RGB) | `NX_COLORMASK` + `NX_MONOTONICMASK` |
+| 5 (CMYK) | `NX_COLORMASK` |
+
+An image with extra samples, two samples of gray or four samples of RGB
+also gets `NX_ALPHAMASK`. `NXReadTIFF` returns the pixels with each row
+on a byte boundary. Planar data has one plane after the other.
+
+`NXWriteTIFF` writes a big-endian file with no compression. It has one
+strip for each plane.
+
 ## Test
 
 `examples/appkittest.c` tests the rectangles, the colors, the typed
 stream functions, the chunks, the character types, the errors, the
-drawing functions and the timers. `tests/run-tests.sh` runs it on the
+drawing functions and the timers. `examples/appservtest.m` tests the
+functions of the other headers. `tests/run-tests.sh` runs both on the
 68k and the i386.

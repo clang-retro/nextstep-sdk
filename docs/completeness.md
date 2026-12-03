@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 67%** (2297 of 3433 symbols). The value is the same for
+**Completeness: 70%** (2398 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -58,7 +58,7 @@ the curses library).
 | `dpsclient` | 976 | 976 | 100% |
 | `bsd` | 572 | 559 | 98% |
 | `ri` | 358 | 0 | 0% |
-| `appkit` | 290 | 121 | 42% |
+| `appkit` | 290 | 209 | 72% |
 | `ansi` | 192 | 190 | 99% |
 | `mach` | 159 | 159 | 100% |
 | `objc` | 119 | 118 | 99% |
@@ -79,15 +79,15 @@ the curses library).
 | `dbkit` | 18 | 1 | 6% |
 | `defaults` | 14 | 2 | 14% |
 | `soundkit` | 13 | 0 | 0% |
-| `servers` | 12 | 0 | 0% |
+| `servers` | 12 | 12 | 100% |
 | `machkit` | 9 | 0 | 0% |
 | `nikit` | 7 | 0 | 0% |
 | `store` | 6 | 0 | 0% |
-| `apps` | 2 | 1 | 50% |
+| `apps` | 2 | 2 | 100% |
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **2297** | **67%** |
+| **Total** | **3433** | **2398** | **70%** |
 
 These are the gaps:
 
@@ -144,10 +144,18 @@ These are the gaps:
   [dpsclient.md](dpsclient.md).
 - `appkit`: `libappkit.a` supplies the C functions of `graphics.h`,
   `color.h`, `chunk.h`, `NXCType.h`, `errors.h`, `nextstd.h`, `timer.h`
-  and `publicWraps.h`. It does not supply the classes and the functions
-  that need the classes (the application, the pasteboards, the panels,
-  the text, the services and the TIFF functions). Refer to
+  and `publicWraps.h`, and the C functions and the global data of the
+  class headers: the named objects, the user, the pasteboard and file
+  types, the alert panels, the file name completion, the paper sizes,
+  the remote message functions, the Services menu functions, the link
+  outline, the word tables, the character filters, the string order and
+  the TIFF functions. It does not supply the classes and the functions
+  that need them (`NXGetAlertPanel`, the cursors `NXArrow` and
+  `NXIBeam`, the pop-up lists, the colors on a pasteboard, the text
+  layout functions and `NXJournalMouse`). Refer to
   [appkit.md](appkit.md).
+- `servers` and `apps`: libsys supplies all the names: the client calls
+  of the bootstrap server and of the network name server.
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
   libraries (the other kits). The SDK does not supply them. Refer to the
   known limits in [nextstep.md](nextstep.md).
