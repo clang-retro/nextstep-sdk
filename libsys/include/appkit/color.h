@@ -82,6 +82,12 @@ extern NXColor NXChangeAlphaComponent(NXColor color, float value);
 extern void NXWriteColor(NXTypedStream *stream, NXColor color);
 extern NXColor NXReadColor(NXTypedStream *stream);
 
+/* Write a color to a pasteboard (type NXColorPboardType), and read it.
+ * The pasteboard must have the type. If there is no color, read gives
+ * black. */
+extern void NXWriteColorToPasteboard(id pasteboard, NXColor color);
+extern NXColor NXReadColorFromPasteboard(id pasteboard);
+
 /* Return YES if the two colors are the same. */
 extern BOOL NXEqualColor(NXColor a, NXColor b);
 

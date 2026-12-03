@@ -4,7 +4,7 @@
 #
 # Build the examples for NeXTSTEP on m68k and i386 (hello, abitest,
 # systest, rpctest, mptest, kittest, machtest, objctest, foundationtest,
-# dpstest, appkittest and appservtest) and run them in nextstep-run.py (a
+# dpstest, appkittest, appservtest and appclasstest) and run them in nextstep-run.py (a
 # unicorn emulator for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
@@ -139,6 +139,13 @@ for arch in $ARCHS; do
     check "appservtest-$arch" 0 "appservtest: " "./appservtest-$arch"
   else
     bad "build appservtest-$arch"
+  fi
+  if $CC $flags -fobjc-runtime=macosx-fragile-10.0 -O2 "$here/examples/appclasstest.m" \
+    -lappkit -ldpsclient -o "$out/appclasstest-$arch"; then
+    ok "build appclasstest-$arch"
+    check "appclasstest-$arch" 0 "appclasstest: " "./appclasstest-$arch"
+  else
+    bad "build appclasstest-$arch"
   fi
   if [ -n "$CONSOLEUI_SRC" ]; then
     # The consoleui terminal tests, with the libraries in the sysroot.
