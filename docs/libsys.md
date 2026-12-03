@@ -245,6 +245,9 @@ Foundation library. Refer to [foundation.md](foundation.md).
 `libdpsclient.a` (`-ldpsclient`, headers in `dpsclient/`) is the
 Display PostScript client library. Refer to [dpsclient.md](dpsclient.md).
 
+`libappkit.a` (`-lappkit -ldpsclient`, headers in `appkit/`) has the C
+functions of the Application Kit. Refer to [appkit.md](appkit.md).
+
 ## Profiling
 
 `monstartup(low, high)` starts the count of the program counter (with

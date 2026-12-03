@@ -3,7 +3,7 @@
 This document tells you how much of the NEXTSTEP developer API the SDK
 supplies, and how to measure it again.
 
-**Completeness: 63%** (2176 of 3433 symbols). The value is the same for
+**Completeness: 67%** (2297 of 3433 symbols). The value is the same for
 the 68k and the i386.
 
 ## Reference
@@ -35,7 +35,7 @@ the first directory in alphabetical order.
 A symbol is supplied when an archive or an object in the sysroot's
 `usr/lib` defines it as an external symbol. These are `crt0.o`,
 `libc.a` (picolibc and libsys), `libm.a`, `libFoundation.a`,
-`libdpsclient.a` and `libclang_rt.builtins.a`.
+`libdpsclient.a`, `libappkit.a` and `libclang_rt.builtins.a`.
 
 The completeness is the number of supplied symbols divided by the number
 of reference symbols, rounded to the nearest whole percent. Each symbol
@@ -58,7 +58,7 @@ the curses library).
 | `dpsclient` | 976 | 976 | 100% |
 | `bsd` | 572 | 559 | 98% |
 | `ri` | 358 | 0 | 0% |
-| `appkit` | 290 | 0 | 0% |
+| `appkit` | 290 | 121 | 42% |
 | `ansi` | 192 | 190 | 99% |
 | `mach` | 159 | 159 | 100% |
 | `objc` | 119 | 118 | 99% |
@@ -87,7 +87,7 @@ the curses library).
 | `netware` | 1 | 0 | 0% |
 | `remote` | 1 | 0 | 0% |
 | `video` | 1 | 0 | 0% |
-| **Total** | **3433** | **2176** | **63%** |
+| **Total** | **3433** | **2297** | **67%** |
 
 These are the gaps:
 
@@ -142,8 +142,14 @@ These are the gaps:
   paths and the event loop. There is no window server: the functions
   that connect to a window server report `dps_err_cantConnect`. Refer to
   [dpsclient.md](dpsclient.md).
+- `appkit`: `libappkit.a` supplies the C functions of `graphics.h`,
+  `color.h`, `chunk.h`, `NXCType.h`, `errors.h`, `nextstd.h`, `timer.h`
+  and `publicWraps.h`. It does not supply the classes and the functions
+  that need the classes (the application, the pasteboards, the panels,
+  the text, the services and the TIFF functions). Refer to
+  [appkit.md](appkit.md).
 - All other areas are 0%, or almost 0%. These areas need NeXT's shared
-  libraries (AppKit and the other kits). The SDK does not supply them. Refer to the
+  libraries (the other kits). The SDK does not supply them. Refer to the
   known limits in [nextstep.md](nextstep.md).
 
 ## Measure again
