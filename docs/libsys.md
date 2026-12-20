@@ -13,7 +13,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Group | Source | Functions |
 |---|---|---|
 | Processes, users and groups | `src/bsd/proc.c` | `fork`, `vfork`, `getppid`, `getuid`, `geteuid`, `getgid`, `getegid`, `setuid` and the other ID calls, `getgroups`, `setgroups`, `getpgrp`, `setpgrp`, `setpgid`, `setsid`, `killpg`, `execve`, `execle`, `getdtablesize`, `getpriority`, `setpriority`, `nice`, `acct`, `reboot`, `chroot`, `setprivexec`, `profil` |
-| Files and descriptors | `src/bsd/files.c` | `lockf`, `dup`, `dup2`, `pipe`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `chown`, `fchown`, `mknod`, `mkfifo`, `truncate`, `ftruncate`, `fsync`, `sync`, `flock`, `umask`, `fcntl`, `ioctl`, `readv`, `writev`, `getdirentries`, `mount`, `unmount` |
+| Files and descriptors | `src/bsd/files.c` | `lockf`, `dup`, `dup2`, `pipe`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `fchmodat`, `chown`, `fchown`, `mknod`, `mkfifo`, `truncate`, `ftruncate`, `fsync`, `sync`, `flock`, `umask`, `fcntl`, `ioctl`, `readv`, `writev`, `getdirentries`, `mount`, `unmount` |
 | Time, timers and resources | `src/bsd/time.c` | `getitimer`, `setitimer`, `utimes`, `utime`, `settimeofday`, `adjtime`, `getrusage`, `getrlimit`, `setrlimit`, `wait4`, `wait3`, `waitpid`, `select`, `usleep`, `alarm`, `ualarm`, `times` |
 | Clocks and polling | `src/bsd/clock.c`, `src/bsd/poll.c` | `clock_gettime`, `clock_getres`, `clock_settime`, `nanosleep`, `poll` |
 | Terminal library names | `src/bsd/termcap.c` | `tputs`, `Def_term`, `My_term` |
@@ -26,7 +26,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Signals | `src/bsd/sigvec.c`, `src/bsd/sigtramp.S` | `sigvec`, `sigstack`, `sigreturn`, `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `signal`, `siginterrupt`, `raise` |
 | Terminal calls | `src/bsd/termios.c` | `tcgetattr`, `tcsetattr`, `cfgetispeed`, `cfgetospeed`, `cfsetispeed`, `cfsetospeed`, `cfsetspeed`, `cfmakeraw`, `tcdrain`, `tcflow`, `tcflush`, `tcsendbreak`, `tcgetpgrp`, `tcsetpgrp`, `tcgetwinsize`, `tcsetwinsize`, `gtty`, `stty` |
 | Sockets | `src/bsd/socket.c` | `socket`, `socketpair`, `bind`, `connect`, `listen`, `accept`, `getpeername`, `getsockname`, `getsockopt`, `setsockopt`, `send`, `sendto`, `sendmsg`, `recv`, `recvfrom`, `recvmsg`, `shutdown` |
-| System names | `src/bsd/sysinfo.c` | `gethostname`, `sethostname`, `getdomainname`, `setdomainname`, `gethostid`, `sethostid`, `uname`, `statfs`, `fstatfs` |
+| System names | `src/bsd/sysinfo.c` | `gethostname`, `sethostname`, `getdomainname`, `setdomainname`, `gethostid`, `sethostid`, `uname`, `statfs`, `fstatfs`, `statvfs`, `fstatvfs` |
 | Internet addresses | `src/bsd/inet.c` | `htonl`, `htons`, `ntohl`, `ntohs`, `inet_aton`, `inet_addr`, `inet_network`, `inet_ntoa`, `inet_makeaddr`, `inet_lnaof`, `inet_netof` |
 | Network data base | `src/bsd/netdb.c` | the host, network, service, protocol and RPC look-up functions, and `h_errno` |
 | Remote shell | `src/bsd/rcmd.c` | `rcmd`, `rexec`, `rresvport`, `ruserok` |
@@ -39,7 +39,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | RPC service data | `src/rpcsvc/svc_xdr.c` | the XDR functions of `rpcsvc/mount.h`, `bootparam.h`, `ether.h`, `rquota.h`, `rstat.h`, `rusers.h`, `spray.h`, `rex.h`, `sm_inter.h`, `yppasswd.h`, `klm_prot.h`, `nlm_prot.h` and `rpc/key_prot.h`, and `xdr_timeval` |
 | YP (NIS) | `src/rpcsvc/yp.c` | the XDR functions of `rpcsvc/yp_prot.h`, `yp_bind`, `yp_unbind`, `yp_get_default_domain`, `yp_match`, `yp_first`, `yp_next`, `yp_master`, `yp_order`, `yp_all`, `yperr_string`, `ypprot_err`, `yppasswd`, `havedisk` |
 | System log | `src/bsd/syslog.c` | `openlog`, `syslog`, `vsyslog`, `closelog`, `setlogmask` |
-| Directories | `src/bsd/dirent.c`, `src/bsd/getcwd.c` | `opendir`, `fdopendir`, `readdir`, `closedir`, `rewinddir`, `telldir`, `seekdir`, `dirfd`, `scandir`, `alphasort`, `getcwd`, `getwd` |
+| Directories | `src/bsd/dirent.c`, `src/bsd/getcwd.c` | `opendir`, `fdopendir`, `readdir`, `closedir`, `rewinddir`, `telldir`, `seekdir`, `dirfd`, `scandir`, `alphasort`, `getcwd`, `getwd`, `realpath` |
 | System files | `src/bsd/etcfiles.c` | `getusershell` (`/etc/shells`), `getttyent` (`/etc/ttys`), `getfsent` (`/etc/fstab`) and their related functions |
 | Other BSD functions | `src/bsd/misc.c` | `insque`, `remque`, `ttyname`, `ttyslot`, `sys_errlist`, `sys_nerr`, the `mntent` functions, `re_comp`, `re_exec`, the old `dbm` functions, `getpw`, `initgroups` |
 | C library additions | `src/ansi/` | `random`, `srandom`, `initstate`, `setstate`, `sigsetjmp`, `siglongjmp`, `strcpyn`, `strcmpn`, `strcatn`, `malloc_size`, `malloc_good_size`, `vfree`, `malloc_error`, `malloc_debug`, `mstats`, `bsd_sprintf`, `bsd_vsprintf`, `ctermid`, `_user_strerror` |
@@ -393,6 +393,10 @@ values for each call:
 - `getcwd` has no system call. It goes up the tree with `..` and finds
   the name of each directory in its parent. It needs permission to read
   each directory on the path.
+- The kernel has no calls relative to a directory descriptor.
+  `fchmodat` works only with `AT_FDCWD` or an absolute path, and cannot
+  change the mode of a symbolic link (`EOPNOTSUPP`). `statvfs` gets its
+  values from `statfs`.
 - The zones use `malloc`. A zone other than the default zone keeps a
   table of its blocks, so that `NXZoneFromPtr` and `NXDestroyZone`
   work.

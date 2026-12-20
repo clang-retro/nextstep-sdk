@@ -56,6 +56,9 @@ If you also set `CONSOLEUI_SRC` to a clang-retro/consoleui checkout,
 each sysroot also gets the curses, cwin and CXL libraries. Refer to
 the curses section of [libsys.md](libsys.md).
 
+To add the C++ libraries (libc++, libc++abi and libunwind), run
+`build-libcxx.sh` on the same `OUT`. Refer to [cxx.md](cxx.md).
+
 If `OUT` is the parent of the clang `bin` directory, clang finds the
 sysroots. If not, give `--sysroot=OUT/ARCH-next-nextstep`.
 
@@ -95,6 +98,13 @@ and stops with an error.
 The root class is `Object` (`objc/Object.h`). clang shows a warning
 when a method reads `isa` directly. Use `[self class]`, or add
 `-Wno-deprecated-objc-isa-usage`.
+
+### C++
+
+Use `clang++`. C++ needs the libraries of `build-libcxx.sh`. Exceptions,
+RTTI and C++26 (`-std=c++2c`) are available. Refer to [cxx.md](cxx.md).
+
+    clang++ --target=m68k-next-nextstep3 -std=c++2c -O2 prog.cpp -o prog
 
 ### NeXTSTEP 0.8
 
@@ -162,7 +172,8 @@ Do this step:
 
 The script compiles `examples/hello.c`, `examples/abitest.c` and
 `examples/systest.c`, `examples/rpctest.c`, `examples/mptest.c`, `examples/kittest.c`,
-`examples/machtest.c` and `examples/objctest.m` for each processor and
+`examples/machtest.c`, `examples/objctest.m` and the C++ test
+`examples/cxxtest.cpp` for each processor and
 runs them in `tools/nextstep-run.py`. If you set `CONSOLEUI_SRC`, it
 also compiles and runs the curses and CXL tests of consoleui. This
 tool emulates the CPU with unicorn and does the system calls on the
@@ -242,9 +253,9 @@ Do not put files from NeXT media in this repository.
   [foundation.md](foundation.md)). The Display PostScript client
   library is in `libdpsclient.a`, but there is no connection to a window
   server (refer to [dpsclient.md](dpsclient.md)).
-- Unwind tables (`-funwind-tables`, `-fexceptions`) do not link, because
-  ld_classic cannot read the `__eh_frame` section that LLVM makes. C++
-  exceptions are thus not available.
+- C++ programs have no threads, no time zone database, no monotonic
+  clock and no random device. An exception cannot go through a C
+  function. Refer to [cxx.md](cxx.md).
 - On the 68k, LLVM uses software floating point and returns `float` and
   `double` values in `d0` and `d1`. NeXT's gcc returns them in `fp0`.
   Thus you cannot mix floating-point functions with code from NeXT's

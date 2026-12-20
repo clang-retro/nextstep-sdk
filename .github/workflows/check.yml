@@ -1,4 +1,5 @@
-# Build the NeXTSTEP sysroots (68k and i386) with clang-retro's clang and
+# Build the NeXTSTEP sysroots (68k and i386) and their C++ libraries
+# (libc++, libc++abi and libunwind) with clang-retro's clang and
 # Apple's classic linker (ld_classic, built from source), and run the
 # examples in nextstep-run.py (a unicorn emulator), for every pull request
 # and push.
@@ -61,7 +62,7 @@ jobs:
         run: |
           PREFIX=$RUNNER_TEMP/ld-classic SRC=$RUNNER_TEMP/cctools-port scripts/build-ld-classic.sh
           echo "$RUNNER_TEMP/ld-classic/bin" >> "$GITHUB_PATH"
-      - name: Get compiler-rt's builtins
+      - name: Get compiler-rt's builtins and the C++ runtimes
         uses: actions/checkout@v7
         with:
           repository: clang-retro/llvm
@@ -72,7 +73,14 @@ jobs:
             compiler-rt/cmake
             compiler-rt/include
             cmake
+            libc
+            libcxx
+            libcxxabi
+            libunwind
             llvm/cmake
+            llvm/utils/llvm-lit
+            runtimes
+            third-party
           persist-credentials: false
       - name: Get picolibc
         uses: actions/checkout@v7
@@ -90,6 +98,9 @@ jobs:
         run: |
           LLVM_SRC=$PWD/llvm PICOLIBC_SRC=$PWD/picolibc CONSOLEUI_SRC=$PWD/consoleui \
             WORK=$RUNNER_TEMP/build ./build-sysroot.sh sysroot
+      - name: Build the C++ libraries
+        run: |
+          LLVM_SRC=$PWD/llvm WORK=$RUNNER_TEMP/build ./build-libcxx.sh sysroot
       - name: Tests
         run: |
           CC=$BIN/clang SYSROOT_DIR=$PWD/sysroot CONSOLEUI_SRC=$PWD/consoleui \

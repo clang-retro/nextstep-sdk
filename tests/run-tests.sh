@@ -4,12 +4,14 @@
 #
 # Build the examples for NeXTSTEP on m68k and i386 (hello, abitest,
 # systest, rpctest, mptest, kittest, machtest, objctest, foundationtest,
-# dpstest, appkittest, appservtest and appclasstest) and run them in nextstep-run.py (a
+# dpstest, appkittest, appservtest, appclasstest and cxxtest) and run them in nextstep-run.py (a
 # unicorn emulator for static NeXTSTEP programs).
 #
 #   CC=.../bin/clang SYSROOT_DIR=... tests/run-tests.sh [OUT]
 #
 # CC is clang from clang-retro/llvm, with ld_classic beside it or on PATH.
+# CXX (default: clang++ beside CC) compiles the C++ test, cxxtest, when the
+# sysroot has libc++ (made by build-libcxx.sh).
 # SYSROOT_DIR is the directory that holds m68k-next-nextstep and
 # i386-next-nextstep (made by build-sysroot.sh). ARCHS (default
 # "m68k i386") selects the architectures. OUT (default ./tests-out) gets
@@ -19,6 +21,10 @@
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 CC=${CC:-clang}
+case $CC in
+  */*) CXX=${CXX:-$(dirname "$CC")/clang++} ;;
+  *) CXX=${CXX:-clang++} ;;
+esac
 : "${SYSROOT_DIR:?set SYSROOT_DIR}"
 ARCHS=${ARCHS:-m68k i386}
 PYTHON=${PYTHON:-python3}
@@ -146,6 +152,18 @@ for arch in $ARCHS; do
     check "appclasstest-$arch" 0 "appclasstest: " "./appclasstest-$arch"
   else
     bad "build appclasstest-$arch"
+  fi
+  # The C++26 test: libc++, exceptions, RTTI and coroutines.
+  if [ -f "$SYSROOT_DIR/$arch-next-nextstep/usr/lib/libc++.a" ]; then
+    for o in -O0 -O2; do
+      n=$arch$o
+      if $CXX $flags -std=c++2c $o "$here/examples/cxxtest.cpp" -o "$out/cxxtest-$n"; then
+        ok "build cxxtest-$n"
+        check "cxxtest-$n" 0 "cxxtest: global destructor ran" "./cxxtest-$n"
+      else
+        bad "build cxxtest-$n"
+      fi
+    done
   fi
   if [ -n "$CONSOLEUI_SRC" ]; then
     # The consoleui terminal tests, with the libraries in the sysroot.

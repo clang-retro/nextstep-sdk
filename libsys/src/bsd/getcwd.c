@@ -112,3 +112,119 @@ getwd(char *buf)
     buf[NX_MAXPATHLEN - 1] = '\0';
     return NULL;
 }
+
+/* Put the absolute path of path in resolved, with no ".", ".." or
+ * symbolic links. If resolved is null, allocate it with malloc. Otherwise
+ * it must have room for PATH_MAX bytes. Each part of the path must exist. */
+char *
+realpath(const char *restrict path, char *restrict resolved)
+{
+    /* rest holds the parts that are still to be resolved, out the result. */
+    char rest[NX_MAXPATHLEN], out[NX_MAXPATHLEN], link[NX_MAXPATHLEN];
+    size_t olen, rlen;
+    int links = 0;
+
+    if (!path) {
+        errno = EINVAL;
+        return NULL;
+    }
+    if (!*path) {
+        errno = ENOENT;
+        return NULL;
+    }
+    if (strlen(path) >= sizeof rest) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    strcpy(rest, path);
+    if (rest[0] == '/') {
+        strcpy(out, "/");
+    } else if (!getcwd(out, sizeof out)) {
+        return NULL;
+    }
+    olen = strlen(out);
+    rlen = strlen(rest);
+
+    while (rlen) {
+        /* Take the first part of rest. */
+        char *p = rest;
+        while (*p == '/')
+            p++;
+        char *e = p;
+        while (*e && *e != '/')
+            e++;
+        size_t n = (size_t)(e - p);
+        char part[NAME_MAX + 1];
+        if (n > NAME_MAX) {
+            errno = ENAMETOOLONG;
+            return NULL;
+        }
+        memcpy(part, p, n);
+        part[n] = '\0';
+        memmove(rest, e, strlen(e) + 1);
+        rlen = strlen(rest);
+        if (n == 0 || !strcmp(part, "."))
+            continue;
+        if (!strcmp(part, "..")) {
+            /* Remove the last part of out, but not the root. */
+            while (olen > 1 && out[olen - 1] != '/')
+                olen--;
+            if (olen > 1)
+                olen--;
+            out[olen] = '\0';
+            continue;
+        }
+        size_t base = olen;
+        if (olen + (olen > 1) + n >= sizeof out) {
+            errno = ENAMETOOLONG;
+            return NULL;
+        }
+        if (olen > 1)
+            out[olen++] = '/';
+        memcpy(out + olen, part, n + 1);
+        olen += n;
+
+        struct stat st;
+        if (lstat(out, &st) < 0)
+            return NULL;
+        if (S_ISLNK(st.st_mode)) {
+            if (++links > 32) {
+                errno = ELOOP;
+                return NULL;
+            }
+            ssize_t ln = readlink(out, link, sizeof link - 1);
+            if (ln < 0)
+                return NULL;
+            link[ln] = '\0';
+            /* Put the target of the link in front of the rest. */
+            if ((size_t)ln + 1 + rlen >= sizeof rest) {
+                errno = ENAMETOOLONG;
+                return NULL;
+            }
+            memmove(rest + ln + 1, rest, rlen + 1);
+            memcpy(rest, link, (size_t)ln);
+            rest[ln] = '/';
+            rlen = strlen(rest);
+            /* An absolute target starts again at the root. Otherwise it
+             * replaces the last part. */
+            if (link[0] == '/')
+                olen = 1;
+            else
+                olen = base;
+            out[olen] = '\0';
+        } else if (rlen && !S_ISDIR(st.st_mode)) {
+            /* Only a directory can have more parts after it. Trailing
+             * slashes are also parts. */
+            errno = ENOTDIR;
+            return NULL;
+        }
+    }
+
+    if (!resolved) {
+        resolved = malloc(olen + 1);
+        if (!resolved)
+            return NULL;
+    }
+    memcpy(resolved, out, olen + 1);
+    return resolved;
+}
