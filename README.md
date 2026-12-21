@@ -10,7 +10,7 @@ i386. You compile with clang from
 Apple's classic linker, `ld_classic`, which this repository builds from
 source. The C library is [picolibc](https://github.com/clang-retro/picolibc)
 with its NeXTSTEP layer, and [libsys](docs/libsys.md) adds the BSD calls,
-sockets, NeXT's C library additions and the NeXT C kits (zones, exceptions, hash tables, streams and Mach-O functions) the Mach kernel calls, the C threads and the Objective-C run time with its common classes and typed streams. [Foundation](docs/foundation.md) is in `libFoundation.a`, the [Display PostScript client library](docs/dpsclient.md) is in `libdpsclient.a`, and the [Application Kit functions and core classes](docs/appkit.md) are in `libappkit.a`. The result is a static command-line program that
+sockets, NeXT's C library additions and the NeXT C kits (zones, exceptions, hash tables, streams and Mach-O functions) the Mach kernel calls, the C and POSIX threads and the Objective-C run time with its common classes and typed streams. [Foundation](docs/foundation.md) is in `libFoundation.a`, the [Display PostScript client library](docs/dpsclient.md) is in `libdpsclient.a`, and the [Application Kit functions and core classes](docs/appkit.md) are in `libappkit.a`. [C++](docs/cxx.md) uses libc++ with exceptions, RTTI, threads and C++26. The result is a static command-line program that
 runs without NeXT's shared libraries.
 
 Nothing from NeXT or Apple is in this repository or in the sysroots.
@@ -26,7 +26,9 @@ Nothing from NeXT or Apple is in this repository or in the sysroots.
 
     scripts/build-ld-classic.sh
     BIN=.../bin LLVM_SRC=llvm PICOLIBC_SRC=picolibc ./build-sysroot.sh <bin>/..
+    BIN=.../bin LLVM_SRC=llvm ./build-libcxx.sh <bin>/..
     clang --target=m68k-next-nextstep3 hello.c -o hello
+    clang++ --target=m68k-next-nextstep3 -std=c++2c prog.cpp -o prog
     tools/nextstep-run.py ./hello
 
 Read [docs/nextstep.md](docs/nextstep.md) for the full instructions, the

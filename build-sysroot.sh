@@ -44,6 +44,11 @@ out=$(cd "$out" && pwd) WORK=$(cd "$WORK" && pwd)
 PATH=$BIN:$PATH
 export PATH
 [ $# -gt 0 ] || set -- m68k i386
+# The picolibc objects that get unwind tables (refer to the loop below).
+UNWIND_OBJS="libc_search_qsort.c.o libc_search_qsort_r.c.o
+  libc_search_bsd_qsort_r.c.o libc_search_bsearch.c.o libc_search_lsearch.c.o
+  libc_search_tsearch.c.o libc_search_tfind.c.o libc_search_tdelete.c.o
+  libc_search_twalk.c.o libc_search_tdestroy.c.o libc_stdlib_call_once.c.o"
 
 for arch in "$@"; do
   case $arch in
@@ -56,18 +61,37 @@ for arch in "$@"; do
   w=$WORK/$arch
   mkdir -p "$root/usr/include" "$root/usr/lib" "$w"
 
-  # picolibc, with its malloc on top of the NeXTSTEP layer's sbrk.
+  # picolibc, with its malloc on top of the NeXTSTEP layer's sbrk. It is
+  # built for threads: libsys gives its locks (on C threads) and the errno
+  # of each thread (__nx_errno). mb-capable adds the UTF-8 locales (for
+  # example "C.UTF-8"); it adds approximately 128 bytes to a program.
   pb=$w/picolibc pi=$w/picolibc-install
   rm -rf "$pb" "$pi"
   meson setup "$pb" "$PICOLIBC_SRC" \
     --cross-file "$PICOLIBC_SRC/scripts/cross-clang-$arch-next-nextstep.txt" \
     -Dos-nextstep=true -Dmultilib=false -Dpicocrt=false \
-    -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=true \
+    -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=false \
+    -Derrno-function=__nx_errno -Dmb-capable=true \
     -Dthread-local-storage=false -Dspecsdir=none -Dinitfini-array=false -Ddebug=false \
     --prefix="$pi" >"$w/picolibc.log" 2>&1 ||
     { tail -20 "$w/picolibc.log"; exit 1; }
   ninja -C "$pb" install >>"$w/picolibc.log" 2>&1 ||
     { grep -E 'error|FAILED' "$w/picolibc.log" | head -20; exit 1; }
+  # A C++ exception can go through a C function only if the C function has
+  # unwind tables. Compile again, with unwind tables, the functions that call
+  # a function of the program (qsort, bsearch, the search trees and
+  # call_once), and put them in libc.a. Unwind tables in all of picolibc
+  # would make each C program approximately 8 KB larger.
+  ub=$w/picolibc-unwind
+  rm -rf "$ub"
+  mkdir -p "$ub"
+  for o in $UNWIND_OBJS; do
+    cmd=$(ninja -C "$pb" -t commands "libc.a.p/$o" | tail -1 |
+      sed "s| -o libc.a.p/$o | -o $ub/$o |")
+    (cd "$pb" && eval "$cmd -funwind-tables") >>"$w/picolibc.log" 2>&1 ||
+      { echo "cannot compile $o with unwind tables" >&2; exit 1; }
+  done
+  "$BIN/llvm-ar" r "$pi/lib/libc.a" "$ub"/*.o
   cp -R "$pi/include/." "$root/usr/include/"
   for f in libc.a libm.a crt0.o; do
     cp "$pi/lib/$f" "$root/usr/lib/"
@@ -83,14 +107,20 @@ for arch in "$@"; do
   mkdir -p "$lb"
   for src in $(cd "$here/libsys/src" && find . -name '*.c' -o -name '*.S' -o -name '*.m' | sort); do
     obj=$lb/$(echo "$src" | sed 's|^\./||; s|/|_|g').o
+    case $src in
+    ./bsd/dirent.c | ./mach/pthread.c) unwind=-funwind-tables ;;  # scandir, pthread_once
+    *) unwind= ;;
+    esac
     "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -Wall -Werror \
-      -fobjc-runtime=macosx-fragile-10.0 -c "$here/libsys/src/$src" -o "$obj"
+      -fobjc-runtime=macosx-fragile-10.0 $unwind -c "$here/libsys/src/$src" -o "$obj"
   done
   # libsys gives signal, raise and sigprocmask with the kernel signals,
   # and random with initstate and setstate. Remove picolibc's versions.
+  # libsys also gives the locks of picolibc, in place of picolibc's lock
+  # functions, which do nothing.
   "$BIN/llvm-ar" d "$root/usr/lib/libc.a" libos_fallback_signal.c.o \
     libos_fallback_raise.c.o libos_fallback_sigprocmask.c.o \
-    libc_stdlib_random.c.o libc_stdlib_srandom.c.o
+    libc_stdlib_random.c.o libc_stdlib_srandom.c.o libc_misc_lock.c.o
   "$BIN/llvm-ar" rs "$root/usr/lib/libc.a" "$lb"/*.o
   # Each directory libsys/lib/NAME is a separate library, libNAME.a (for
   # example libmp.a, libFoundation.a, libdpsclient.a and libappkit.a).
@@ -151,6 +181,21 @@ for arch in "$@"; do
       "$BIN/llvm-ar" r "$lib" "$bb/$f.o"
     done
   fi
+  # A bare-metal build of the builtins leaves out two files that need
+  # threads. Compile them here with the POSIX threads of libsys:
+  # - emutls.c: the thread-local variables of C and C++ (clang uses
+  #   -femulated-tls on NeXTSTEP).
+  # - atomic.c: the atomic operations that are not lock-free (__atomic_*
+  #   for 64-bit values, for objects that are not aligned to their size,
+  #   and for all sizes on the 68000), with a table of mutexes.
+  # On the 68k, pointers are aligned to 2 bytes. Thus some atomic
+  # operations of emutls.c go to atomic.c; -Wno-atomic-alignment.
+  "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -c -Wno-atomic-alignment \
+    "$LLVM_SRC/compiler-rt/lib/builtins/emutls.c" -o "$bb/emutls.o"
+  "$BIN/clang" --target=$triple $flags --sysroot="$root" -O2 -c \
+    -D_LIBATOMIC_USE_PTHREAD -Wno-atomic-alignment \
+    "$LLVM_SRC/compiler-rt/lib/builtins/atomic.c" -o "$bb/atomic.o"
+  "$BIN/llvm-ar" r "$lib" "$bb/emutls.o" "$bb/atomic.o"
   cp "$lib" "$root/usr/lib/libclang_rt.builtins.a"
 
   # consoleui's libraries for POSIX terminals: PDCurses (with the BSD

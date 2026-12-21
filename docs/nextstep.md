@@ -56,6 +56,9 @@ If you also set `CONSOLEUI_SRC` to a clang-retro/consoleui checkout,
 each sysroot also gets the curses, cwin and CXL libraries. Refer to
 the curses section of [libsys.md](libsys.md).
 
+To add the C++ libraries (libc++, libc++abi and libunwind), run
+`build-libcxx.sh` on the same `OUT`. Refer to [cxx.md](cxx.md).
+
 If `OUT` is the parent of the clang `bin` directory, clang finds the
 sysroots. If not, give `--sysroot=OUT/ARCH-next-nextstep`.
 
@@ -95,6 +98,13 @@ and stops with an error.
 The root class is `Object` (`objc/Object.h`). clang shows a warning
 when a method reads `isa` directly. Use `[self class]`, or add
 `-Wno-deprecated-objc-isa-usage`.
+
+### C++
+
+Use `clang++`. C++ needs the libraries of `build-libcxx.sh`. Exceptions,
+RTTI, threads and C++26 (`-std=c++2c`) are available. Refer to [cxx.md](cxx.md).
+
+    clang++ --target=m68k-next-nextstep3 -std=c++2c -O2 prog.cpp -o prog
 
 ### NeXTSTEP 0.8
 
@@ -162,14 +172,18 @@ Do this step:
 
 The script compiles `examples/hello.c`, `examples/abitest.c` and
 `examples/systest.c`, `examples/rpctest.c`, `examples/mptest.c`, `examples/kittest.c`,
-`examples/machtest.c` and `examples/objctest.m` for each processor and
+`examples/machtest.c`, `examples/objctest.m` and the C++ test
+`examples/cxxtest.cpp` for each processor and
 runs them in `tools/nextstep-run.py`. If you set `CONSOLEUI_SRC`, it
 also compiles and runs the curses and CXL tests of consoleui. This
 tool emulates the CPU with unicorn and does the system calls on the
 host.
 `tools/nextstep_mach.py` does the Mach traps and some Mach kernel calls.
-It examines the format of each request message. Set
-`NEXTSTEP_RUN_TRACE=1` to show each system call.
+It examines the format of each request message. The emulated threads
+run one at a time. The emulator changes to another thread when a
+thread calls `swtch` or `swtch_pri`, when a thread stops, and when a
+thread sleeps in `select` with no descriptors (for example in
+`nanosleep`). Set `NEXTSTEP_RUN_TRACE=1` to show each system call.
 
 ## Run the tests on a real NeXTSTEP system
 
@@ -242,14 +256,15 @@ Do not put files from NeXT media in this repository.
   [foundation.md](foundation.md)). The Display PostScript client
   library is in `libdpsclient.a`, but there is no connection to a window
   server (refer to [dpsclient.md](dpsclient.md)).
-- Unwind tables (`-funwind-tables`, `-fexceptions`) do not link, because
-  ld_classic cannot read the `__eh_frame` section that LLVM makes. C++
-  exceptions are thus not available.
+- C++ programs that use the time zone database need the IANA files in
+  `/usr/share/zoneinfo`. Refer to [cxx.md](cxx.md) for this and the
+  other limits of C++.
 - On the 68k, LLVM uses software floating point and returns `float` and
   `double` values in `d0` and `d1`. NeXT's gcc returns them in `fp0`.
   Thus you cannot mix floating-point functions with code from NeXT's
   compiler.
-- The C library is not safe for threads. Refer to the limits in [libsys.md](libsys.md).
+- Threads that wait for a lock do not sleep in the kernel. Refer to the
+  limits in [libsys.md](libsys.md).
 - The Mach calls were tested only in `nextstep-run.py`, not on a real
   NeXTSTEP system.
 - SPARC and HP-PA are not supported. LLVM has no HP-PA back end.

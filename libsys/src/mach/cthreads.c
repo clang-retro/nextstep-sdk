@@ -26,8 +26,12 @@ struct cthread_queue_item {
 
 vm_offset_t cthread_stack_mask = ~(vm_offset_t)(STACK_SIZE - 1);
 
-static struct cthread first_thread = {0, 0, 0, 0, 0, "main", 0, 0, 0, 0, 0};
+static struct cthread first_thread = {.name = "main"};
 static cthread_t threads = &first_thread;
+/* The records of released threads. ur_cthread_self walks the list of
+ * threads without the lock, so a record is never freed, and its next
+ * field always points into the list. */
+static cthread_t free_records;
 static spin_lock_t threads_lock;
 static int nthreads = 1;
 static int max_threads;
@@ -79,22 +83,103 @@ ur_cthread_self(void)
     return &first_thread;
 }
 
-/* Remove the finished thread t from the list and release its stack and
- * its record. */
+/* Give the record t of a thread back for reuse. */
 static void
-reap(cthread_t t)
+drop_record(cthread_t t)
+{
+    spin_lock(&threads_lock);
+    t->free_next = free_records;
+    free_records = t;
+    spin_unlock(&threads_lock);
+}
+
+/* Release the stack and the record of the finished thread t. The thread
+ * is not in the list. A finished thread can still run on its stack, from
+ * the point where it sets CTHREAD_DONE to its thread_terminate call. Thus
+ * stop it here before its stack is released. The record goes to the
+ * records for reuse. */
+static void
+release(cthread_t t)
+{
+    (void)thread_terminate(t->id);
+    (void)vm_deallocate(task_self_, t->stack_base, t->stack_size);
+    drop_record(t);
+}
+
+/* Get a record for a new thread: a released record, or a new one. Do not
+ * change the next field of a released record: a thread in
+ * ur_cthread_self can still read it. Return NULL if there is no memory. */
+static cthread_t
+new_record(void)
+{
+    cthread_t t;
+
+    spin_lock(&threads_lock);
+    t = free_records;
+    if (t)
+        free_records = t->free_next;
+    spin_unlock(&threads_lock);
+    if (t == NULL)
+        return calloc(1, sizeof(*t));
+    t->id = THREAD_NULL;
+    t->result = 0;
+    t->name = 0;
+    t->data = 0;
+    t->err = 0;
+    t->state = 0;
+    t->reply = PORT_NULL;
+    t->free_next = NULL;
+    return t;
+}
+
+
+/* Remove thread t from the list. The caller holds threads_lock. */
+static void
+unlink_thread(cthread_t t)
 {
     cthread_t *pp;
 
-    spin_lock(&threads_lock);
     for (pp = &threads; *pp; pp = &(*pp)->next)
         if (*pp == t) {
             *pp = t->next;
             break;
         }
+}
+
+/* Remove the finished thread t from the list and release its stack and
+ * its record. */
+static void
+reap(cthread_t t)
+{
+    spin_lock(&threads_lock);
+    unlink_thread(t);
     spin_unlock(&threads_lock);
-    (void)vm_deallocate(task_self_, t->stack_base, t->stack_size);
-    free(t);
+    release(t);
+}
+
+/* Release the detached threads that have finished. A detached thread
+ * cannot release its own stack, so the next cthread_fork does it. */
+static void
+reap_detached(void)
+{
+    cthread_t *pp, done = NULL, t;
+
+    spin_lock(&threads_lock);
+    for (pp = &threads; *pp;) {
+        t = *pp;
+        if ((t->state & (CTHREAD_DONE | CTHREAD_DETACHED)) ==
+            (CTHREAD_DONE | CTHREAD_DETACHED)) {
+            *pp = t->next;
+            t->free_next = done;
+            done = t;
+        } else
+            pp = &t->next;
+    }
+    spin_unlock(&threads_lock);
+    while ((t = done) != NULL) {
+        done = t->free_next;
+        release(t);
+    }
 }
 
 /* The first function of each new thread: run the function of the thread
@@ -166,9 +251,10 @@ cthread_fork(cthread_fn_t func, any_t arg)
     cthread_t t;
 
     cthread_init();
+    reap_detached();
     if (max_threads > 0 && nthreads >= max_threads)
         return NO_CTHREAD;
-    t = calloc(1, sizeof(*t));
+    t = new_record();
     if (t == NULL)
         return NO_CTHREAD;
     t->func = func;
@@ -176,18 +262,18 @@ cthread_fork(cthread_fn_t func, any_t arg)
     t->stack_size = STACK_SIZE;
     t->stack_base = alloc_stack();
     if (t->stack_base == 0) {
-        free(t);
+        drop_record(t);
         return NO_CTHREAD;
     }
     if (thread_create(task_self_, &t->id) != KERN_SUCCESS) {
         (void)vm_deallocate(task_self_, t->stack_base, t->stack_size);
-        free(t);
+        drop_record(t);
         return NO_CTHREAD;
     }
     if (set_start_state(t) != KERN_SUCCESS) {
         (void)thread_terminate(t->id);
         (void)vm_deallocate(task_self_, t->stack_base, t->stack_size);
-        free(t);
+        drop_record(t);
         return NO_CTHREAD;
     }
     spin_lock(&threads_lock);
@@ -214,10 +300,10 @@ cthread_exit(any_t result)
     t->result = result;
     spin_lock(&threads_lock);
     nthreads--;
-    spin_unlock(&threads_lock);
     t->state |= CTHREAD_DONE;
+    spin_unlock(&threads_lock);
     /* A detached thread cannot release its own stack. Its record stays in
-     * the list. */
+     * the list until the next cthread_fork (reap_detached). */
     for (;;)
         (void)thread_terminate(t->id);
 }
@@ -240,9 +326,16 @@ cthread_join(cthread_t t)
 void
 cthread_detach(cthread_t t)
 {
+    int done;
+
+    spin_lock(&threads_lock);
     t->state |= CTHREAD_DETACHED;
-    if (t->state & CTHREAD_DONE)
-        reap(t);
+    done = t->state & CTHREAD_DONE;
+    if (done)
+        unlink_thread(t);
+    spin_unlock(&threads_lock);
+    if (done)
+        release(t);
 }
 
 /* Give the processor to another thread. */

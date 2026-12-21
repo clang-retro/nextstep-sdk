@@ -88,6 +88,29 @@ chmod(const char *path, mode_t mode)
     return (int)NX2(NX_SYS_chmod, path, mode & 07777);
 }
 
+/* Change the mode of the file at path, relative to the directory fd.
+ * The kernel has no calls relative to a directory, so fd must be
+ * AT_FDCWD or path must be absolute. The kernel cannot change the mode of
+ * a symbolic link, so with AT_SYMLINK_NOFOLLOW a link gives EOPNOTSUPP. */
+int
+fchmodat(int fd, const char *path, mode_t mode, int flag)
+{
+    if (fd != AT_FDCWD && path[0] != '/') {
+        errno = ENOSYS;
+        return -1;
+    }
+    if (flag & AT_SYMLINK_NOFOLLOW) {
+        struct stat st;
+        if (lstat(path, &st) < 0)
+            return -1;
+        if (S_ISLNK(st.st_mode)) {
+            errno = EOPNOTSUPP;
+            return -1;
+        }
+    }
+    return chmod(path, mode);
+}
+
 /* Change the mode of the open file fd. */
 int
 fchmod(int fd, mode_t mode)

@@ -34,6 +34,8 @@ typedef struct cthread {
     volatile int state;       /* CTHREAD_RUNNING, _DONE or _DETACHED bits */
     vm_address_t stack_base;  /* 0 for the first thread */
     vm_size_t stack_size;
+    port_t reply;             /* the MIG reply port, or PORT_NULL */
+    struct cthread *free_next; /* in the list of records for reuse */
 } *cthread_t;
 typedef cthread_t ur_cthread_t;
 

@@ -341,6 +341,7 @@ class Machine:
             fl = uc.reg_read(X.UC_X86_REG_EFLAGS)
             uc.reg_write(X.UC_X86_REG_EFLAGS, (fl | 1) if err else (fl & ~1))
             uc.reg_write(X.UC_X86_REG_EIP, eip + 7)
+        self.switch_thread()
         self.deliver_signals()
 
     # Signals.
@@ -462,6 +463,9 @@ class Machine:
                 print("nextstep-run: select would wait forever", file=sys.stderr)
                 raise Exit(134)
             time.sleep(timeout)
+            # A thread that sleeps lets the other threads run, as in the
+            # kernel (nanosleep and the timed waits use select).
+            self.mach.switch = True
             return 0
         host = [{self.fd(n): n for n in fds} for fds in sets]
         ready = select.select(list(host[0]), list(host[1]), list(host[2]), timeout)

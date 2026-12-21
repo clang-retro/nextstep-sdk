@@ -3,9 +3,11 @@
 /*
  * The POSIX clocks for NeXTSTEP: clock_gettime, clock_getres and
  * clock_settime, and nanosleep. The kernel has only the time of day, so all the clocks
- * use gettimeofday. The monotonic clock is the time of day.
+ * use gettimeofday. The monotonic clocks are the time of day, but they do
+ * not go back when the time of day is set back.
  */
 #include <errno.h>
+#include <mach/cthreads.h>
 #include <stddef.h>
 #include <sys/select.h>
 #include <sys/time.h>
@@ -16,6 +18,14 @@ static int
 known_clock(clockid_t id)
 {
     return id == 0 || id == 1 || id == 4 || id == 5 || id == 6 || id == 7;
+}
+
+/* Return 1 if id is a monotonic clock (CLOCK_MONOTONIC,
+ * CLOCK_MONOTONIC_RAW, CLOCK_MONOTONIC_COARSE or CLOCK_BOOTTIME). */
+static int
+is_monotonic(clockid_t id)
+{
+    return id >= 4 && id <= 7;
 }
 
 /* Put the time of the clock id in *ts. Return 0, or -1 and set errno. */
@@ -29,6 +39,19 @@ clock_gettime(clockid_t id, struct timespec *ts)
     }
     if (gettimeofday(&tv, NULL) < 0)
         return -1;
+    if (is_monotonic(id)) {
+        /* The monotonic clocks do not go back when the time of day is set
+         * back: they keep the last time that they gave until the time of
+         * day passes it. */
+        static struct timeval last;
+        static spin_lock_t last_lock;
+        spin_lock(&last_lock);
+        if (tv.tv_sec < last.tv_sec ||
+            (tv.tv_sec == last.tv_sec && tv.tv_usec < last.tv_usec))
+            tv = last;
+        last = tv;
+        spin_unlock(&last_lock);
+    }
     ts->tv_sec = tv.tv_sec;
     ts->tv_nsec = tv.tv_usec * 1000L;
     return 0;
