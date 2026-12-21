@@ -1,37 +1,39 @@
 /* SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception */
 /* Copyright (c) 2026 clang-retro contributors */
 /* The MIG engine and the MIG support functions. */
+#include <mach/cthreads.h>
 #include <string.h>
 
 #include "mig.h"
 
-static port_t reply_port;
-
-/* Return the reply port of the thread. Get it from the kernel the first
- * time. */
+/* Return the reply port of this thread. Get it from the kernel the first
+ * time. Each C thread has its own reply port, so two threads can make
+ * Mach calls at the same time. */
 port_t
 mig_get_reply_port(void)
 {
-    if (reply_port == PORT_NULL)
-        reply_port = thread_reply();
-    return reply_port;
+    cthread_t t = cthread_self();
+
+    if (t->reply == PORT_NULL)
+        t->reply = thread_reply();
+    return t->reply;
 }
 
-/* Forget the reply port, after an error made it not valid. The next call
- * gets it again. */
+/* Forget the reply port of this thread, after an error made it not valid.
+ * The next call gets it again. */
 void
 mig_dealloc_reply_port(void)
 {
-    reply_port = PORT_NULL;
+    cthread_self()->reply = PORT_NULL;
 }
 
-/* Prepare MIG for a new thread. This library has one reply port for each
- * program, so there is nothing to do. */
+/* Prepare MIG for this thread: forget its reply port (for example in the
+ * child process after fork). */
 void
 mig_init(void *first)
 {
     (void)first;
-    reply_port = PORT_NULL;
+    cthread_self()->reply = PORT_NULL;
 }
 
 /* Allocate size bytes of memory for out-of-line data. */

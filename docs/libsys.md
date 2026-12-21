@@ -16,6 +16,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Files and descriptors | `src/bsd/files.c` | `lockf`, `dup`, `dup2`, `pipe`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `fchmodat`, `chown`, `fchown`, `mknod`, `mkfifo`, `truncate`, `ftruncate`, `fsync`, `sync`, `flock`, `umask`, `fcntl`, `ioctl`, `readv`, `writev`, `getdirentries`, `mount`, `unmount` |
 | Time, timers and resources | `src/bsd/time.c` | `getitimer`, `setitimer`, `utimes`, `utime`, `settimeofday`, `adjtime`, `getrusage`, `getrlimit`, `setrlimit`, `wait4`, `wait3`, `waitpid`, `select`, `usleep`, `alarm`, `ualarm`, `times` |
 | Clocks and polling | `src/bsd/clock.c`, `src/bsd/poll.c` | `clock_gettime`, `clock_getres`, `clock_settime`, `nanosleep`, `poll` |
+| Entropy | `src/bsd/entropy.c` | `getentropy`, `arc4random_fork_detect`, `arc4random_abort` |
 | Terminal library names | `src/bsd/termcap.c` | `tputs`, `Def_term`, `My_term` |
 | Profiling | `src/bsd/monitor.c` | `monstartup`, `monitor`, `moncontrol`, `moncount`, `monaddition`, `monoutput`, `moninit`, `monreset` |
 | Resource limits (4.2BSD) | `src/bsd/vlimit.c` | `vlimit` |
@@ -54,6 +55,7 @@ All of libsys is new code. It contains no code from NeXT or Apple.
 | Mach kernel calls | `src/mach/mach_user.c`, `src/mach/host_user.c` | the `task_`, `thread_`, `vm_` and `port_` calls, `unix_pid`, `task_by_unix_pid`, `netipc_listen`, `netipc_ignore`, the `xxx_` calls, and the `host_`, `processor_` and `processor_set_` calls |
 | Mach support | `src/mach/init.c`, `src/mach/mig.c`, `src/mach/error.c` | `mach_init`, `task_self_`, `bootstrap_port`, `name_server_port`, `vm_page_size`, `slot_name`, the `mig_` functions, `mach_error_string`, `mach_error`, `mach_errormsg`, `mach_exception_string`, `mach_exception`, `mach_NeXT_exception_string`, `mach_NeXT_exception` |
 | C threads | `src/mach/cthreads.c`, `src/mach/lock.S` | `cthread_init`, `cthread_fork`, `cthread_join`, `cthread_detach`, `cthread_exit`, `cthread_yield`, `cthread_abort`, `cthread_name`, `cthread_set_name`, `cthread_count`, `cthread_limit`, `cthread_set_limit`, `cthread_priority`, `cthread_max_priority`, `cthread_errno`, `cthread_set_errno_self`, `cthread_sp`, `cthread_stack_mask`, `ur_cthread_self`, `spin_lock`, `spin_unlock`, `mutex_try_lock`, `mutex_wait_lock`, `condition_wait`, `cond_signal`, `cond_broadcast`, and the macros of `mach/cthreads.h` |
+| POSIX threads | `src/mach/pthread.c`, `src/mach/libclock.c` | the `pthread_` functions of `pthread.h`, `sched_yield`, picolibc's locks (`__retarget_lock_*`) and `__nx_errno` |
 | Bootstrap and name servers | `src/servers/bootstrap.c`, `src/servers/netname.c` | the `bootstrap_` calls (`bootstrap_check_in`, `bootstrap_register`, `bootstrap_look_up`, `bootstrap_look_up_array`, `bootstrap_status`, `bootstrap_info`, `bootstrap_subset`, `bootstrap_create_service`, `bootstrap_get_unpriv_port`) and the `netname_` calls (`netname_check_in`, `netname_look_up`, `netname_check_out`, `netname_version`) |
 | Exception messages | `src/mach/exc.c`, `src/mach/exc_catch.c` | `exception_raise`, `exc_server`, a default `catch_exception_raise` |
 | Objective-C run time | `src/objc/runtime.c`, `src/objc/msg.S`, `src/objc/globals.c` | `objc_msgSend`, `objc_msgSend_stret`, `objc_msgSend_fpret`, `objc_msgSendSuper`, `objc_msgSendv`, `_objc_msgForward`, `objc_getClass` and the other `objc_` functions, the `class_`, `method_` and `sel_` functions, `NO`, `YES`, `nil` |
@@ -138,6 +140,39 @@ A mutex is a lock word. One instruction sets and tests the word (`tas`
 on the 68k, `xchg` on the i386). A thread that waits for a mutex or a
 condition gives the processor to the other threads with `swtch_pri`.
 
+Each C thread has its own MIG reply port (from `thread_reply`), so two
+threads can make Mach calls at the same time.
+
+`ur_cthread_self` reads the list of threads without a lock. Thus the
+record of a thread that stopped is not freed. It goes to a list of
+records for reuse, and its link in the list of threads stays correct.
+
+A detached thread cannot release its own stack. The next
+`cthread_fork` releases the stacks of the detached threads that
+stopped. Before it releases a stack, it stops the thread with
+`thread_terminate`, because the thread can still run on that stack.
+
+## How the POSIX threads work
+
+`<pthread.h>` gives the POSIX threads on the C threads. `pthread_t` is
+the C thread. The POSIX threads have:
+
+- `pthread_create`, `pthread_join`, `pthread_detach`, `pthread_exit`,
+  `pthread_self`, `pthread_equal` and `sched_yield`.
+- The mutexes (normal, error-check and recursive, with
+  `pthread_mutex_timedlock`), the condition variables (with
+  `pthread_cond_timedwait` on `CLOCK_REALTIME`), the read-write locks,
+  `pthread_once` and the keys (`PTHREAD_KEYS_MAX` is 128).
+
+A condition variable has a sequence number. `pthread_cond_signal` and
+`pthread_cond_broadcast` increment it. A thread that waits gives the
+processor to the other threads until the number changes. Thus
+`pthread_cond_signal` wakes all the threads that wait.
+
+picolibc is built for threads. `libclock.c` gives the locks of picolibc
+(`__retarget_lock_*`) as recursive spin locks, and `__nx_errno` gives
+the `errno` of each thread (the `err` field of the C thread).
+
 To use `exc_server`, write your own `catch_exception_raise`. The
 linker then uses your function and not the default one.
 
@@ -212,11 +247,18 @@ kernel has only the speeds from 0 to 38400 baud. `cfsetispeed` and
 The kernel has only `gettimeofday` and `select`. Thus:
 
 - `clock_gettime` reads the time of day for all clocks. The resolution
-  is 1 microsecond. `CLOCK_MONOTONIC` (4) is the time of day, and it
-  can go back if the clock is set. picolibc's `time.h` declares
-  `CLOCK_MONOTONIC` only with `_GNU_SOURCE`, as NeXTSTEP has no
-  monotonic clock. `clock_settime` sets only `CLOCK_REALTIME`. Other
+  is 1 microsecond. For the monotonic clocks (4 to 7, for example
+  `CLOCK_MONOTONIC`), it never returns a time that is earlier than the
+  time it returned before. If the clock is set back, the monotonic
+  clocks stop until the time of day is after their last value.
+  picolibc's `time.h` declares `CLOCK_MONOTONIC` only with
+  `_GNU_SOURCE`. `clock_settime` sets only `CLOCK_REALTIME`. Other
   clock numbers give `EINVAL`.
+- `getentropy` (and thus picolibc's `arc4random`) mixes values that
+  change from one run to the next: the time of day, the process
+  numbers, the memory statistics of the system, stack addresses and
+  the jitter of the clock. The kernel has no source of random data.
+  Thus these values are not a cryptographic source.
 - `nanosleep` uses `select` with no descriptors. If a signal stops it,
   it puts the remaining time in the second argument and returns -1 with
   `EINTR`.
@@ -406,14 +448,10 @@ values for each call:
 - `NXMapFile` reads the file into memory. It does not map the file
   with `map_fd`.
 - `NXOpenPort` is not available.
-- The program has one reply port for Mach calls. Two threads must not
-  make Mach calls at the same time.
-- The C library (for example `malloc`, `stdio` and `errno`) is not safe
-  for threads. Use a mutex around these calls if more than one thread
-  uses them. `cthread_errno` keeps a separate error number for each
-  thread only if you set it with `cthread_set_errno_self`.
-- A detached thread keeps its stack after it stops. Use `cthread_join`
-  to release a thread.
+- A thread that waits for a lock or a condition does not sleep in the
+  kernel, because the kernel has no wait queue for user threads. It
+  gives the processor to the other threads with `swtch_pri` and tries
+  again.
 - The Mach calls were tested only in `nextstep-run.py`, which knows some
   of the calls and examines the format of each request. They were not
   tested on a real NeXTSTEP system.

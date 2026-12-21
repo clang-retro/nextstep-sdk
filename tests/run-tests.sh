@@ -153,11 +153,12 @@ for arch in $ARCHS; do
   else
     bad "build appclasstest-$arch"
   fi
-  # The C++26 test: libc++, exceptions, RTTI and coroutines.
+  # The C++26 test: libc++, exceptions, RTTI, coroutines, threads and time
+  # zones (-fexperimental-library links the time zone database).
   if [ -f "$SYSROOT_DIR/$arch-next-nextstep/usr/lib/libc++.a" ]; then
     for o in -O0 -O2; do
       n=$arch$o
-      if $CXX $flags -std=c++2c $o "$here/examples/cxxtest.cpp" -o "$out/cxxtest-$n"; then
+      if $CXX $flags -std=c++2c -fexperimental-library $o "$here/examples/cxxtest.cpp" -o "$out/cxxtest-$n"; then
         ok "build cxxtest-$n"
         check "cxxtest-$n" 0 "cxxtest: global destructor ran" "./cxxtest-$n"
       else

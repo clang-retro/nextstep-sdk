@@ -2,8 +2,9 @@
 
 This document tells you how to build and run C++ programs for NeXTSTEP
 and OPENSTEP. The C++ library is libc++ from LLVM, with libc++abi and
-libunwind. C++ exceptions and RTTI are available. You can use C++26
-(`-std=c++2c`).
+libunwind. You can use C++26 (`-std=c++2c`), exceptions, RTTI and
+threads. For the internal design, refer to
+[cxx-details.md](cxx-details.md).
 
 ## Build the C++ libraries
 
@@ -18,7 +19,11 @@ script adds these files to each sysroot:
 - `usr/include/c++/v1`: the libc++ headers.
 - `usr/lib/libc++.a`: libc++, libc++abi and libunwind in one archive.
 - `usr/lib/libc++experimental.a`: the experimental library features
-  (`-fexperimental-library`).
+  (`-fexperimental-library`), with the time zone database.
+- `usr/share/zoneinfo/tzdata.zi` and `leap-seconds.list`: the IANA time
+  zone data. The script copies them from `TZDATA` (default:
+  `/usr/share/zoneinfo` on the build computer). The data is in the
+  public domain.
 
 `ld_classic` reads each archive one time, in the order of the command
 line. Thus the script puts the three libraries in one archive, so that
@@ -32,79 +37,59 @@ Use `clang++` with the usual NeXTSTEP target:
 
 `clang++` adds the libc++ headers and links `-lc++` before `-lc`. With
 `-fexperimental-library`, it also links `-lc++experimental`, before
-`-lc++`.
+`-lc++`. The time zone database needs `-fexperimental-library`.
 
 Exceptions are on by default, as on other systems. If a program does not
 throw, `-fno-exceptions` makes it smaller. It uses the same libraries.
 
 ## What is available
 
-The libraries have:
-
 - The containers, the algorithms and the ranges.
 - `std::format` and `std::print`.
 - Coroutines (`<coroutine>`).
-- Exceptions, `std::exception_ptr` and RTTI.
-- Strings, wide characters, locales (only the "C" locale) and streams.
-- The file system library (`<filesystem>`). Refer to the limits below.
-
-The libraries do not have:
-
-- Threads (`<thread>`, `<mutex>`, `<atomic>` waits). The libraries are
-  for one thread. Static local variables are initialized without locks.
-- The time zone database.
-- The monotonic clock (`std::chrono::steady_clock`).
+- Exceptions, `std::exception_ptr` and RTTI. An exception can go
+  through the C functions that call a function of the program: `qsort`,
+  `bsearch`, `lsearch`, `tsearch` and the other search functions,
+  `call_once`, `scandir` and `pthread_once`.
+- Threads: `std::thread`, `std::jthread`, the mutexes, the condition
+  variables, `std::latch`, `std::barrier`, the semaphores,
+  `std::async` and `std::future`. Static local variables are
+  initialized with a lock.
+- `thread_local` variables.
+- `std::atomic` for all sizes. The operations on objects of 1, 2 and 4
+  bytes are lock-free on the 68020 and later, and on the i486.
+- `std::chrono::steady_clock` (a monotonic clock) and the time zone
+  database (`std::chrono::tzdb` and `std::chrono::zoned_time`).
 - `std::random_device`.
+- Strings, wide characters and streams. The locales are "C", "POSIX"
+  and the UTF-8 locales (for example "C.UTF-8" and "en_US.UTF-8").
+- The file system library (`<filesystem>`).
 
-## How exceptions work
+## Install on a NeXTSTEP computer
 
-LLVM writes DWARF unwind tables for each function that can throw. On
-NeXTSTEP, the compiler changes two things, because `ld_classic` does not
-know the unwind sections of newer Mach-O files:
+The programs are static. Copy only the program to the NeXTSTEP
+computer. A program that uses the time zone database also needs the
+files in `usr/share/zoneinfo` of the sysroot. Copy them to
+`/usr/share/zoneinfo` on the NeXTSTEP computer.
 
-- `__TEXT,__eh_frame` is a regular section. It is not a coalesced
-  section. `ld_classic` joins the sections of all objects, as it joins
-  other sections. The offsets in each CIE and FDE are local to the
-  object, so they stay correct.
-- The pointers to the functions, the personality routine, the LSDA and
-  the type information are absolute (`DW_EH_PE_absptr`). `ld_classic`
-  relocates them. There are no non-lazy pointers, which a static program
-  cannot have.
+## Limits
 
-The compiler writes no compact unwind section.
+These limits come from NeXTSTEP. The SDK cannot remove them:
 
-At run time, libunwind finds `__TEXT,__eh_frame` in the load commands of
-the program's own Mach-O header, `_mh_execute_header`. It does not need
-symbols at the start and the end of the section, which `ld_classic` does
-not make.
-
-C functions in the C library have no unwind tables. An exception cannot
-go through a C function (for example a `qsort` comparison function).
-
-## Static objects
-
-The constructors of static objects go in `__TEXT,__constructor`. The
-start code calls them before `main`. Destructors are registered with
-`__cxa_atexit` when the object is constructed. `exit` calls them in the
-reverse order. `ld_classic` defines `__dso_handle`.
-
-## The file system library
-
-The NeXTSTEP kernel has no calls relative to a directory descriptor
-(`openat` and the other `*at` calls). Thus:
-
-- `std::filesystem::remove_all` walks the tree with a directory
-  iterator.
-- `fchmodat` in libsys works only with `AT_FDCWD` or an absolute path.
-  It cannot change the mode of a symbolic link.
-- `realpath`, `statvfs` and `fstatvfs` are in libsys. `statvfs` gets its
-  values from `statfs`.
-
-## The test
-
-`examples/cxxtest.cpp` is a C++26 test. It does checks of exceptions,
-RTTI, coroutines, ranges, `std::format`, `std::print`, containers,
-streams, the file system paths and some C++26 language features (pack
-indexing, `= delete("reason")`, placeholder variables and structured
-bindings in conditions). `tests/run-tests.sh` builds it for each
-processor at `-O0` and `-O2` and runs it in `tools/nextstep-run.py`.
+- The SDK makes only static programs. It does not link against the
+  shared libraries of NeXTSTEP.
+- The kernel has no calls relative to a directory descriptor (`openat`
+  and the other `*at` calls). Thus `fchmodat` cannot change the mode of
+  a symbolic link.
+- The kernel has no wait queue for user threads. A thread that waits
+  for a mutex or a condition variable gives the processor to the other
+  threads with `swtch_pri`, and then tries again.
+- A C++ exception must not go through an `NX_DURING` block. NeXT's
+  exception handlers use `setjmp` and `longjmp`, which do not run C++
+  destructors.
+- libc++ cannot read the time zone files of NeXTSTEP. It reads only the
+  IANA source format (`tzdata.zi`).
+- The kernel has no source of random data. `std::random_device` mixes
+  values that change from one run to the next (the clock, the process
+  numbers and the memory statistics). Do not use it for keys or
+  passwords.

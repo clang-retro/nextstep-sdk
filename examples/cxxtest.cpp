@@ -2,37 +2,53 @@
 // Copyright (c) 2026 clang-retro contributors
 //
 // C++26 test for NeXTSTEP: libc++ (ranges, format, print, containers,
-// strings, streams, file system), coroutines, exceptions and RTTI, and
+// strings, streams, file system), coroutines, exceptions and RTTI, threads
+// (thread, jthread, mutex, condition_variable, latch, barrier, semaphore,
+// async, thread_local and atomics), the clocks, the random device, and
 // some C++26 language features. Build it with clang++ -std=c++2c.
 // It writes "cxxtest: FAIL ..." for each failed check and
 // "cxxtest: N checks passed" at the end.
 #include <algorithm>
 #include <any>
 #include <array>
+#include <atomic>
+#include <barrier>
 #include <charconv>
 #include <coroutine>
+#include <clocale>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <functional>
+#include <future>
+#include <latch>
+#include <locale>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <print>
+#include <random>
 #include <ranges>
+#include <semaphore>
+#include <shared_mutex>
 #include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <typeinfo>
 #include <utility>
 #include <variant>
 #include <vector>
+#include <chrono>
+#include <condition_variable>
 
 namespace {
 
@@ -97,6 +113,16 @@ void test_exceptions() {
     check(dynamic_cast<const MyError &>(e).code == 7, "exception value");
   }
   check(destroyed == 6, "destructors ran during unwinding");
+
+  // An exception goes through qsort, a C function of the C library.
+  int keys[] = {3, 1, 2};
+  try {
+    std::qsort(keys, 3, sizeof(int),
+               [](const void *, const void *) -> int { throw MyError(9); });
+    check(false, "qsort did not throw");
+  } catch (const MyError &e) {
+    check(e.code == 9, "exception through qsort");
+  }
 
   // Rethrow, nested catch blocks and std::exception_ptr.
   std::exception_ptr ep;
@@ -280,6 +306,211 @@ void test_cxx26() {
 #endif
 }
 
+// ---- Threads ----
+
+thread_local int tl_count = 0;
+
+/// Adds 1 to the thread-local counter n times. Returns its final value.
+int count_local(int n) {
+  for (int i = 0; i < n; i++)
+    ++tl_count;
+  return tl_count;
+}
+
+void test_threads() {
+  // Detached threads. Each new thread releases the stacks of the detached
+  // threads that have finished.
+  static std::atomic<int> finished{0};
+  for (int t = 0; t < 40; t++) {
+    std::thread([] { finished.fetch_add(1); }).detach();
+    while (finished.load() <= t)
+      std::this_thread::yield();
+  }
+  check(finished.load() == 40, "detached threads");
+
+  // Threads and a mutex.
+  std::mutex m;
+  long total = 0;
+  std::vector<std::thread> ts;
+  for (int t = 0; t < 4; t++)
+    ts.emplace_back([&] {
+      for (int i = 0; i < 1000; i++) {
+        std::lock_guard lock(m);
+        ++total;
+        if (i % 100 == 0)
+          std::this_thread::yield();
+      }
+    });
+  for (auto &t : ts)
+    t.join();
+  check(total == 4000, "threads and mutex");
+
+  // thread_local: each thread has its own counter.
+  tl_count = 7;
+  int other = 0;
+  std::thread([&] { other = count_local(5); }).join();
+  check(other == 5 && tl_count == 7, "thread_local");
+
+  // A condition variable: a producer and a consumer.
+  std::condition_variable cv;
+  std::vector<int> queue;
+  bool done = false;
+  int sum = 0;
+  std::thread consumer([&] {
+    std::unique_lock lock(m);
+    for (;;) {
+      cv.wait(lock, [&] { return !queue.empty() || done; });
+      while (!queue.empty()) {
+        sum += queue.back();
+        queue.pop_back();
+      }
+      if (done)
+        return;
+    }
+  });
+  for (int i = 1; i <= 10; i++) {
+    {
+      std::lock_guard lock(m);
+      queue.push_back(i);
+    }
+    cv.notify_one();
+  }
+  {
+    std::lock_guard lock(m);
+    done = true;
+  }
+  cv.notify_all();
+  consumer.join();
+  check(sum == 55, "condition_variable");
+
+  // A timed wait that times out.
+  {
+    std::unique_lock lock(m);
+    auto r = cv.wait_for(lock, std::chrono::milliseconds(20));
+    check(r == std::cv_status::timeout, "condition_variable::wait_for");
+  }
+
+  // jthread and stop_token.
+  std::atomic<int> loops = 0;
+  {
+    std::jthread jt([&](std::stop_token st) {
+      while (!st.stop_requested()) {
+        ++loops;
+        std::this_thread::yield();
+      }
+    });
+    while (loops < 3)
+      std::this_thread::yield();
+  }
+  check(loops >= 3, "jthread and stop_token");
+
+  // latch, barrier and counting_semaphore.
+  std::latch ready(3);
+  std::barrier sync(3);
+  std::counting_semaphore<3> sem(0);
+  std::atomic<int> phases = 0;
+  std::vector<std::thread> group;
+  for (int t = 0; t < 3; t++)
+    group.emplace_back([&] {
+      ready.count_down();
+      ready.wait();
+      sync.arrive_and_wait();
+      ++phases;
+      sem.release();
+    });
+  for (int t = 0; t < 3; t++)
+    sem.acquire();
+  for (auto &t : group)
+    t.join();
+  check(phases == 3, "latch, barrier and counting_semaphore");
+
+  // shared_mutex.
+  std::shared_mutex sm;
+  {
+    std::shared_lock r1(sm);
+    std::shared_lock r2(sm);
+    check(!sm.try_lock(), "shared_mutex");
+  }
+
+  // async and futures, with an exception through the future.
+  auto f = std::async(std::launch::async, [] { return 6 * 7; });
+  check(f.get() == 42, "async");
+  auto g = std::async(std::launch::async, []() -> int { throw std::range_error("in a thread"); });
+  try {
+    (void)g.get();
+    check(false, "future did not throw");
+  } catch (const std::range_error &e) {
+    check(std::string_view(e.what()) == "in a thread", "exception through a future");
+  }
+
+  // 64-bit atomics (library calls on the i486 and the 68k).
+  std::atomic<long long> big = 1LL << 40;
+  big.fetch_add(5);
+  check(big.load() == (1LL << 40) + 5, "atomic<long long>");
+  check(std::atomic<int>::is_always_lock_free == (ATOMIC_INT_LOCK_FREE == 2),
+        "atomic<int>::is_always_lock_free");
+}
+
+// ---- Clocks and random numbers ----
+
+void test_clocks_random() {
+  static_assert(std::chrono::steady_clock::is_steady);
+  auto a = std::chrono::steady_clock::now();
+  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  auto b = std::chrono::steady_clock::now();
+  check(b - a >= std::chrono::milliseconds(10), "steady_clock and sleep_for");
+  check(std::chrono::system_clock::now().time_since_epoch().count() > 0, "system_clock");
+
+  std::random_device rd;
+  unsigned x = rd(), y = rd(), z = rd();
+  check(!(x == y && y == z), "random_device");
+  std::mt19937 gen(rd());
+  std::uniform_int_distribution<int> dist(1, 6);
+  int roll = dist(gen);
+  check(roll >= 1 && roll <= 6, "uniform_int_distribution");
+}
+
+// ---- Locales ----
+
+// picolibc has the "C" locale and the UTF-8 locales.
+void test_locales() {
+  check(std::setlocale(LC_ALL, "C.UTF-8") != nullptr, "setlocale C.UTF-8");
+  wchar_t wc = 0;
+  std::mbstate_t st{};
+  check(std::mbrtowc(&wc, "\xc3\xa9", 2, &st) == 2 && wc == L'\u00e9',
+        "mbrtowc UTF-8");
+  std::setlocale(LC_ALL, "C");
+  try {
+    std::locale loc("C.UTF-8");
+    check(loc.name() == "C.UTF-8", "std::locale C.UTF-8");
+  } catch (const std::runtime_error &) {
+    check(false, "std::locale C.UTF-8");
+  }
+}
+
+// ---- Time zones ----
+
+// Use the IANA time zone database of libc++experimental.a. It reads
+// /usr/share/zoneinfo/tzdata.zi at run time.
+void test_time_zones() {
+  using namespace std::chrono;
+  if (!std::filesystem::exists("/usr/share/zoneinfo/tzdata.zi")) {
+    std::println("cxxtest: no time zone data, time zone checks skipped");
+    return;
+  }
+  const tzdb &db = get_tzdb();
+  check(!db.version.empty(), "tzdb::version");
+  check(!db.leap_seconds.empty(), "tzdb::leap_seconds");
+  check(locate_zone("US/Eastern")->name() == "America/New_York",
+        "time zone link");
+  zoned_time winter{"America/New_York", sys_days{2026y / January / 15} + 12h};
+  check(winter.get_info().offset == -5h, "zoned_time standard time");
+  check(std::format("{:%H:%M}", winter.get_local_time()) == "07:00",
+        "zoned_time local time");
+  zoned_time summer{"Europe/Berlin", sys_days{2026y / July / 1}};
+  check(summer.get_info().offset == 2h, "zoned_time daylight time");
+}
+
 // ---- File system ----
 
 void test_filesystem() {
@@ -299,6 +530,10 @@ int main() {
   test_ranges_format();
   test_cxx26();
   test_filesystem();
+  test_threads();
+  test_clocks_random();
+  test_locales();
+  test_time_zones();
   std::println("cxxtest: {} checks passed, {} failed", checks - failures,
                failures);
   return failures ? 1 : 0;

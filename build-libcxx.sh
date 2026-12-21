@@ -13,6 +13,9 @@
 #   LLVM_SRC  clang-retro/llvm checkout (runtimes, libcxx, libcxxabi,
 #             libunwind)
 #   WORK      build directory (default: ./build)
+#   TZDATA    directory with the IANA files tzdata.zi and leap-seconds.list
+#             (default: /usr/share/zoneinfo; the data is in the public
+#             domain)
 #
 # OUT must already have the sysroots of build-sysroot.sh. Each sysroot
 # gets:
@@ -22,20 +25,27 @@
 #                                               libunwind in one archive
 #   OUT/ARCH-next-nextstep/usr/lib/libc++experimental.a
 #                                               the experimental features
-#                                               (-fexperimental-library)
+#                                               (-fexperimental-library),
+#                                               with the time zone database
+#   OUT/ARCH-next-nextstep/usr/share/zoneinfo/  tzdata.zi and
+#                                               leap-seconds.list; copy them
+#                                               to /usr/share/zoneinfo on
+#                                               the NeXTSTEP computer
 #
 # ld_classic reads each archive one time, in the order of the command
 # line. One archive for the three libraries lets their references to each
 # other resolve. clang++ links it with -lc++.
 #
-# The libraries have no threads, no time zone database, no monotonic clock
-# and no random device. Programs that do not throw can use
-# -fno-exceptions with the same libraries.
+# The libraries have threads (the POSIX threads of libsys, on C threads),
+# the monotonic clock, the random device (arc4random) and the time zone
+# database (std::chrono::tzdb, in libc++experimental.a). Programs that do not throw can use -fno-exceptions with
+# the same libraries.
 set -e
 out=${1:?usage: build-libcxx.sh OUT [ARCH...]}
 shift
 : "${BIN:?set BIN}" "${LLVM_SRC:?set LLVM_SRC}"
 WORK=${WORK:-$PWD/build}
+TZDATA=${TZDATA:-/usr/share/zoneinfo}
 mkdir -p "$WORK"
 out=$(cd "$out" && pwd) WORK=$(cd "$WORK" && pwd)
 [ $# -gt 0 ] || set -- m68k i386
@@ -70,20 +80,22 @@ for arch in "$@"; do
     -DCMAKE_NM="$BIN/llvm-nm" \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_INSTALL_PREFIX="$inst" \
-    -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_THREADS=OFF \
+    -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_THREADS=ON \
     -DLIBUNWIND_IS_BAREMETAL=ON -DLIBUNWIND_INCLUDE_TESTS=OFF \
     -DLIBUNWIND_USE_COMPILER_RT=ON \
     -DLIBCXX_ENABLE_SHARED=OFF -DLIBCXX_ENABLE_EXCEPTIONS=ON \
-    -DLIBCXX_ENABLE_RTTI=ON -DLIBCXX_ENABLE_THREADS=OFF \
-    -DLIBCXX_ENABLE_MONOTONIC_CLOCK=OFF -DLIBCXX_ENABLE_LOCALIZATION=ON \
+    -DLIBCXX_ENABLE_RTTI=ON -DLIBCXX_ENABLE_THREADS=ON \
+    -DLIBCXX_HAS_PTHREAD_API=ON \
+    -DLIBCXX_ENABLE_MONOTONIC_CLOCK=ON -DLIBCXX_ENABLE_LOCALIZATION=ON \
     -DLIBCXX_ENABLE_WIDE_CHARACTERS=ON -DLIBCXX_ENABLE_UNICODE=ON \
-    -DLIBCXX_ENABLE_FILESYSTEM=ON -DLIBCXX_ENABLE_RANDOM_DEVICE=OFF \
-    -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
+    -DLIBCXX_ENABLE_FILESYSTEM=ON -DLIBCXX_ENABLE_RANDOM_DEVICE=ON \
+    -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=ON -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
     -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXX_USE_COMPILER_RT=ON \
     -DLIBCXX_CXX_ABI=libcxxabi -DRUNTIMES_USE_LIBC=picolibc \
     -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
     -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_EXCEPTIONS=ON \
-    -DLIBCXXABI_ENABLE_THREADS=OFF -DLIBCXXABI_BAREMETAL=ON \
+    -DLIBCXXABI_ENABLE_THREADS=ON -DLIBCXXABI_HAS_PTHREAD_API=ON \
+    -DLIBCXXABI_BAREMETAL=ON \
     -DLIBCXXABI_NON_DEMANGLING_TERMINATE=ON \
     -DLIBCXXABI_USE_LLVM_UNWINDER=ON -DLIBCXXABI_ENABLE_STATIC_UNWINDER=ON \
     -DLIBCXXABI_USE_COMPILER_RT=ON -DLIBCXXABI_INCLUDE_TESTS=OFF \
@@ -99,5 +111,12 @@ for arch in "$@"; do
   cp "$inst/lib/libc++.a" "$root/usr/lib/libc++.a"
   [ -f "$inst/lib/libc++experimental.a" ] &&
     cp "$inst/lib/libc++experimental.a" "$root/usr/lib/"
+  # std::chrono::tzdb reads these files at run time.
+  if [ -f "$TZDATA/tzdata.zi" ]; then
+    mkdir -p "$root/usr/share/zoneinfo"
+    cp "$TZDATA/tzdata.zi" "$TZDATA/leap-seconds.list" "$root/usr/share/zoneinfo/"
+  else
+    echo "warning: no $TZDATA/tzdata.zi; the sysroot has no time zone data" >&2
+  fi
   echo "C++ libraries written to $root"
 done
