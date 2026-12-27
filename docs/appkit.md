@@ -307,7 +307,7 @@ library does not have them yet.
 ## Link outlines
 
 `NXFrameLinkRect` draws a frame of the width `NXLinkFrameThickness()`
-(2.0) just outside the rectangle. A destination link has a dark gray
+(2.0) immediately outside the rectangle. A destination link has a dark gray
 solid frame. A source link has a black dashed frame.
 
 ## Character filters
